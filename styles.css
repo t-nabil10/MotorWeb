@@ -39,7 +39,6 @@ h2.sec{font-size:1rem;font-weight:700;margin:22px 0 10px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .kpi.success b{color:#2f7d54}.kpi.danger b{color:#b5523b}.kpi.warning b{color:#c27b0e}
-.kpi.pos b{color:#2f7d54}.kpi.neg b{color:#b5523b}
 textarea.form-control{font-size:.9rem}
 
 /* Navigation du bas + tableaux en cartes (téléphone) */

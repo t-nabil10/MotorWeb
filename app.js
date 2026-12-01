@@ -2,24 +2,27 @@
 /* ===== MOTOR MANAGER PRO v2 — données & utilitaires ===== */
 const KEY='mmp_v3',K2='mmp_v2',KT='mmp_gh_token',KM='mmp_meta',MN=['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
 const def=()=>({v:2,s:{veh:'Mon véhicule',start:9,end:6,price:15.2,ivl:5000,warn:500,big:500,cur:'DH',rd:14,bud:{},remain:null,tank:null,l100ref:null,l100mode:'auto',ce:['Carburant','Parking','Entretien','Vidange','Assurance','Autres'],cr:['Cours','Parking','Autres'],students:[],stprice:{},gh:{owner:'',repo:'',branch:'main',path:'backups/motor-manager-backup.json',dir:'backups/',freq:'daily',keep:0,snap:false,sync:false}},km:[],exp:[],rev:[],fuel:[],oil:[],rem:[]});
-function merge(d,x){const gh=Object.assign(def().s.gh,x.s&&x.s.gh);Object.assign(d.s,x.s);d.s.gh=gh;['km','exp','rev','fuel','oil','rem'].forEach(k=>d[k]=Array.isArray(x[k])?x[k]:[]);return d}
+function merge(d,x){const gh=Object.assign(def().s.gh,x.s&&x.s.gh);Object.assign(d.s,x.s);d.s.gh=gh;['km','exp','rev','fuel','oil','rem'].forEach(k=>d[k]=Array.isArray(x[k])?x[k].map(cleanRec):[]);return d}
 function load1(){try{let x=JSON.parse(localStorage.getItem(K2));if(!x){const o=JSON.parse(localStorage.getItem('mmp_v1'));if(o&&o.s){const sd={};o.km.forEach(r=>{if(!sd[r.date]||r.odo>sd[r.date].odo)sd[r.date]=r});x={s:{veh:o.s.veh,start:o.s.start,end:o.s.end,price:o.s.price,cur:o.s.cur,ce:o.s.ce,cr:o.s.cr},km:Object.values(sd).map(r=>({id:r.id,date:r.date,odo:r.odo})),exp:o.exp,rev:o.rev,fuel:o.fuel.map(f=>({...f,full:true})),oil:[]}}}if(x&&x.s)return merge(def(),x)}catch(e){}return def()}
-const nid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
-function loadDB(){try{const x=JSON.parse(localStorage.getItem(KEY));if(x&&Array.isArray(x.list)&&x.list.length){const list=x.list.map(v=>{const d=merge(def(),v);d.id=v.id||nid();return d});return{v:3,act:list.some(v=>v.id==x.act)?x.act:list[0].id,list,gh:Object.assign(def().s.gh,x.gh)}}}catch(e){}
-  const d=load1();d.id=nid();return{v:3,act:d.id,list:[d],gh:d.s.gh}}
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+/* identifiants : uniquement lettres, chiffres, _ - . (les id sont insérés dans des attributs onclick ; une donnée venant de GitHub ou d'un fichier ne doit pas pouvoir y injecter du code) */
+const sid=x=>typeof x=='string'&&!/^[\w.-]+$/.test(x)?x.replace(/[^\w.-]/g,'_'):x;
+const cleanRec=r=>r&&typeof r=='object'&&((r.id!=null&&sid(r.id)!==r.id)||(r.fid!=null&&sid(r.fid)!==r.fid))?{...r,...(r.id!=null?{id:sid(r.id)}:{}),...(r.fid!=null?{fid:sid(r.fid)}:{})}:r;
+function loadDB(){try{const x=JSON.parse(localStorage.getItem(KEY));if(x&&Array.isArray(x.list)&&x.list.length){const list=x.list.map(v=>{const d=merge(def(),v);d.id=sid(v.id)||uid();return d});return{v:3,act:list.some(v=>v.id==x.act)?x.act:list[0].id,list,gh:Object.assign(def().s.gh,x.gh)}}}catch(e){}
+  const d=load1();d.id=uid();return{v:3,act:d.id,list:[d],gh:d.s.gh}}
 let DB=loadDB(),D=DB.list.find(v=>v.id==DB.act)||DB.list[0],V='sai',AF=null;
 const linkGh=()=>DB.list.forEach(v=>v.s.gh=DB.gh);linkGh();const F={},E={},CH={},P={type:'saison',from:'',to:''};
 let M=Object.assign({st:'none',last:null,size:null,err:'',hash:null,local:null,dirty:false},(()=>{try{return JSON.parse(localStorage.getItem(KM))||{}}catch(e){return{}}})());
 const saveM=()=>localStorage.setItem(KM,JSON.stringify(M));
-let syT=null;
-const save=nd=>{localStorage.setItem(KEY,JSON.stringify(DB));if(!nd){M.dirty=true;saveM();sched();syncSoon()}};
-const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+let syT=null,CYC=null;
+const save=nd=>{CYC=null;localStorage.setItem(KEY,JSON.stringify(DB));if(!nd){M.dirty=true;saveM();sched();syncSoon()}};
 const $=s=>document.querySelector(s);
 const nf=new Intl.NumberFormat('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2});
 const fm=v=>v==null||isNaN(v)?'-':nf.format(v)+' '+D.s.cur;
-const fn=(v,u='')=>v==null||isNaN(v)?'-':nf.format(v)+u;
+const cu=s=>String(s).replace(/\bDH\b/g,()=>D.s.cur);
+const fn=(v,u='')=>v==null||isNaN(v)?'-':nf.format(v)+cu(u);
 const fd=i=>i?i.split('-').reverse().join('/'):'';
-const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const today=()=>iso(new Date());
 const inR=(d,r)=>d>=r[0]&&d<=r[1];
@@ -58,11 +61,11 @@ const catSum=(a,r)=>{const o={};a.filter(x=>inR(x.date,r)).forEach(x=>o[x.cat]=(
 const lastOdo=()=>{const a=[...D.km,...D.fuel,...D.oil].map(x=>x.odo).filter(x=>x!=null);return a.length?Math.max(...a):null};
 const fsort=()=>D.fuel.slice().sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:(a.odo||0)-(b.odo||0));
 /* Cycles plein→plein : les pleins partiels s'accumulent jusqu'au prochain plein complet */
-function cycles(){let base=null,acc=0,cost=0;const out=[];
+function cycles(){if(CYC&&CYC.d===D)return CYC.o;let base=null,acc=0,cost=0;const out=[];
   for(const f of fsort()){if(base==null){if(f.full&&f.odo!=null)base=f.odo;continue}
     acc+=f.liters;cost+=f.amt;
     if(f.full&&f.odo!=null){const d=f.odo-base;if(d>0&&acc>0)out.push({date:f.date,odo:f.odo,dist:d,l:acc,l100:acc/d*100,kml:d/acc,cost,cpk:cost/d});base=f.odo;acc=0;cost=0}}
-  return out}
+  CYC={d:D,o:out};return out}
 function fstat(){const cs=cycles(),td=cs.reduce((s,c)=>s+c.dist,0),tl=cs.reduce((s,c)=>s+c.l,0),tc=cs.reduce((s,c)=>s+c.cost,0),kml=tl?td/tl:null,ts=tankState(D.s.l100mode=='ref'&&refKml()?refKml():(kml||refKml()));
   return{cs,remL:ts?ts.l:null,last:cs[cs.length-1],l100:td?tl/td*100:null,kml,cpk:td?tc/td:null,bought:D.fuel.reduce((s,f)=>s+f.liters,0),spend:sum(D.exp.filter(isF),ALL),lf:srt(D.fuel)[0],range:ts?ts.km:null}}
 /* Carburant restant : recalculé depuis le dernier plein complet (capacité) ou le point de départ saisi, puis diminue avec le compteur */
@@ -93,13 +96,13 @@ function oilStat(){const l=srt(D.oil)[0];if(!l)return null;const ivl=l.ivl||D.s.
 
 /* ===== Graphiques & composants ===== */
 function ch(id,type,labels,sets){const c=document.getElementById(id);if(!c||typeof Chart=='undefined')return;const cols=['#1f6f8b','#e07a5f','#3d8361','#e9a23b','#6c5b7b','#8d99ae','#b5523b'];
-  CH[id]=new Chart(c,{type,data:{labels,datasets:sets.map((s,i)=>({backgroundColor:type=='doughnut'?cols:cols[i],borderColor:type=='line'?cols[i]:undefined,tension:.3,...s}))},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:sets.length>1||type=='doughnut'}}}})}
-const cb=(id,t)=>`<div class="col-lg-6"><div class="card p-3"><b class="small">${t}</b><div class="cbox"><canvas id="${id}"></canvas></div></div></div>`;
+  CH[id]=new Chart(c,{type,data:{labels,datasets:sets.map((s,i)=>({backgroundColor:type=='doughnut'?cols:cols[i],borderColor:type=='line'?cols[i]:undefined,tension:.3,...s,label:s.label==null?s.label:cu(s.label)}))},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:sets.length>1||type=='doughnut'}}}})}
+const cb=(id,t)=>`<div class="col-lg-6"><div class="card p-3"><b class="small">${cu(t)}</b><div class="cbox"><canvas id="${id}"></canvas></div></div></div>`;
 const kp=(l,v,c='')=>`<div class="col-lg-3 col-6"><div class="card kpi ${c}"><span>${l}</span><b>${v}</b></div></div>`;
 const sgn=v=>v>0?'success':v<0?'danger':'';
-const inp=(id,l,v,t='text',c='col-md-3 col-6',x='')=>`<div class="${c}"><label class="form-label small">${l}</label><input class="form-control" id="${id}" type="${t}" ${t=='number'?'step="any" inputmode="decimal"':''} value="${esc(v)}" ${x}></div>`;
+const inp=(id,l,v,t='text',c='col-md-3 col-6',x='')=>`<div class="${c}"><label class="form-label small">${cu(l)}</label><input class="form-control" id="${id}" type="${t}" ${t=='number'?'step="any" inputmode="decimal"':''} value="${esc(v)}" ${x}></div>`;
 const ssel=()=>`<div class="col-md-3 col-6"><label class="form-label small">Saison</label><select class="form-select" onchange="SY=+this.value;render()">${seasons().map(y=>`<option value="${y}" ${y==sy()?'selected':''}>${slabel(y)}</option>`).join('')}</select></div>`;
-function bnrBak(){if(!D.s.rd||!(D.km.length+D.exp.length+D.rev.length+D.fuel.length+D.oil.length))return'';const l=[M.local,M.last].filter(Boolean).sort().pop(),age=l?(Date.now()-new Date(l))/864e5:Infinity;
+function bnrBak(){if(!D.s.rd||(tok()&&D.s.gh.owner&&D.s.gh.repo&&D.s.gh.freq!='manual')||!(D.km.length+D.exp.length+D.rev.length+D.fuel.length+D.oil.length))return'';const l=[M.local,M.last].filter(Boolean).sort().pop(),age=l?(Date.now()-new Date(l))/864e5:Infinity;
   return age>=D.s.rd?`<div class="alert alert-warning py-2 small">Rappel : ${l?'dernière sauvegarde il y a '+Math.floor(age)+' jours':'aucune sauvegarde effectuée'}. <a href="#" onclick="go('bak');return false">Sauvegarder</a></div>`:''}
 
 /* ===== Entretien : échéances & alertes ===== */
@@ -131,7 +134,7 @@ function costCard(){const s=costStat(),pk=v=>s.km?fn(v/s.km,' DH/km'):'-',pp=v=>
   row=(l,k)=>`<tr><td>${l}</td><td class="num">${fm(s.c[k])}</td><td class="num">${pk(s.c[k])}</td>${s.live?`<td class="num">${fm(s.pc[k])}</td><td class="num">${pp(s.pc[k])}</td>`:''}</tr>`;
   return`<div class="card p-3 mb-3"><b class="mb-2"><i class="fa-solid fa-coins"></i> Coût total au km — ${slabel(sy())}</b>
   <div class="row g-3 mb-2">${kp('Kilométrage',fn(s.km,' km'))}${kp('Coût total',fm(s.tot))}${kp('Coût au km',s.cpk==null?'-':fn(s.cpk,' DH/km'))}${s.live?kp('Km projetés (fin de saison)',fn(s.pk,' km'))+kp('Coût projeté (fin de saison)',fm(s.pt))+kp('Coût au km projeté',s.pcpk==null?'-':fn(s.pcpk,' DH/km')):''}</div>
-  <div class="table-responsive"><table class="table table-sm mb-1"><thead><tr><th>Poste</th><th class="num">Dépensé</th><th class="num">DH/km</th>${s.live?'<th class="num">Projeté</th><th class="num">DH/km proj.</th>':''}</tr></thead><tbody>${row('Carburant','Carburant')}${row('Entretien et vidange','Entretien')}${row('Assurance','Assurance')}</tbody>
+  <div class="table-responsive"><table class="table table-sm mb-1"><thead><tr><th>Poste</th><th class="num">Dépensé</th><th class="num">${esc(D.s.cur)}/km</th>${s.live?'<th class="num">Projeté</th><th class="num">'+esc(D.s.cur)+'/km proj.</th>':''}</tr></thead><tbody>${row('Carburant','Carburant')}${row('Entretien et vidange','Entretien')}${row('Assurance','Assurance')}</tbody>
   <tfoot><tr class="fw-bold"><td>Total</td><td class="num">${fm(s.tot)}</td><td class="num">${pk(s.tot)}</td>${s.live?`<td class="num">${fm(s.pt)}</td><td class="num">${pp(s.pt)}</td>`:''}</tr></tfoot></table></div>
   <div class="small text-muted">Postes : catégories « Carburant », « Entretien » + « Vidange » et « Assurance ». ${s.live?`Projection : le rythme observé sur ${s.el} jours est prolongé jusqu'à la fin de la saison (${s.total} jours) pour les km, le carburant et l'entretien ; l'assurance n'est pas extrapolée (elle se paie par versements).`:'La projection s\'affiche pendant la saison en cours, dès qu\'un kilométrage est enregistré.'}</div></div>`}
 
@@ -140,7 +143,7 @@ function pstat(){const a=srt(D.fuel.filter(f=>f.ppl>0)),l=a[0],L=D.fuel.reduce((
   return{l,ref,avg:L?A/L:null,min:ps.length?Math.min(...ps):null,max:ps.length?Math.max(...ps):null,d:l?l.ppl-ref:null,dp:l&&ref?(l.ppl-ref)/ref*100:null}}
 const dp=r=>{if(!r.ppl||!D.s.price)return'';const d=r.ppl-D.s.price;return Math.abs(d)<0.005?'':` <small class="${d>0?'text-danger':'text-success'}">${d>0?'▲':'▼'} ${nf.format(Math.abs(d))}</small>`};
 function prRow(){const p=pstat(),c=p.d==null?'':p.d>0.004?'danger':p.d<-0.004?'success':'',sg=v=>(v>0?'+':'')+nf.format(v);
-  return`<div class="row g-3 mb-3">${kp('Prix paramétré',fn(p.ref,' DH/L'))}${kp('Dernier prix payé',p.l?fn(p.l.ppl,' DH/L'):'-')}${kp('Écart vs paramétré',p.d==null?'-':sg(p.d)+' DH ('+sg(p.dp)+' %)',c)}${kp('Prix moyen payé (pondéré)',p.avg==null?'-':fn(p.avg,' DH/L'))}${kp('Plus bas / plus haut',p.min==null?'-':fn(p.min)+' / '+fn(p.max))}</div>${p.l&&Math.abs(p.d)>=0.005?`<div class="mb-3"><button class="btn btn-sm btn-outline-dark" onclick="priceRef()">Utiliser le dernier prix (${fn(p.l.ppl)} DH/L) comme prix paramétré</button></div>`:''}`}
+  return`<div class="row g-3 mb-3">${kp('Prix paramétré',fn(p.ref,' DH/L'))}${kp('Dernier prix payé',p.l?fn(p.l.ppl,' DH/L'):'-')}${kp('Écart vs paramétré',p.d==null?'-':sg(p.d)+' '+D.s.cur+' ('+sg(p.dp)+' %)',c)}${kp('Prix moyen payé (pondéré)',p.avg==null?'-':fn(p.avg,' DH/L'))}${kp('Plus bas / plus haut',p.min==null?'-':fn(p.min)+' / '+fn(p.max))}</div>${p.l&&Math.abs(p.d)>=0.005?`<div class="mb-3"><button class="btn btn-sm btn-outline-dark" onclick="priceRef()">Utiliser le dernier prix (${fn(p.l.ppl)} ${esc(D.s.cur)}/L) comme prix paramétré</button></div>`:''}`}
 function priceRef(){const p=pstat();if(!p.l)return;D.s.price=+p.l.ppl.toFixed(2);save();render();toast('Prix paramétré mis à jour : '+fn(D.s.price,' DH/L'))}
 
 /* ===== Navigation du bas (téléphone) + tableaux en cartes ===== */
@@ -152,7 +155,7 @@ function cardLabels(){document.querySelectorAll('table.table-cards').forEach(t=>
 /* ===== Navigation ===== */
 const NAV=[['sai','Saisie du jour','pen-to-square'],['dash','Tableau de bord','gauge-high'],['fuel','Carburant','gas-pump'],['oil','Vidange','oil-can'],['mnt','Entretien','screwdriver-wrench'],['stat','Statistiques','chart-column'],['hkm','Historique km','road'],['hexp','Historique dépenses','wallet'],['hrev','Historique recettes','sack-dollar'],['imp','Importer des données','file-import'],['rep','Rapports & exports','file-export'],['bak','Sauvegarde','cloud-arrow-up'],['stu','Élèves','user-graduate'],['veh','Véhicules','car'],['set','Paramètres','gear'],['ins','Installer l\'app','download']];
 function go(v){V=v;$('#side').classList.remove('open');render();scrollTo(0,0)}
-function render(){Object.values(CH).forEach(c=>c.destroy());for(const k in CH)delete CH[k];
+function render(){CYC=null;Object.values(CH).forEach(c=>c.destroy());for(const k in CH)delete CH[k];
   $('#nav').innerHTML=NAV.map(n=>`<a class="${n[0]==V?'on':''}" onclick="go('${n[0]}')"><i class="fa-solid fa-${n[2]}"></i>${n[1]}</a>`).join('')+(typeof DIP!='undefined'&&DIP&&!standalone()?'<a onclick="doInstall()" style="background:rgba(233,162,59,.18);color:#e9a23b"><i class="fa-solid fa-download"></i>Installer l\'application</a>':'');
   $('#vsel').innerHTML=vopts();syncIcon();$('#bnav').innerHTML=bnav();$('#ttl').textContent=NAV.find(n=>n[0]==V)[1];AF=null;$('#main').innerHTML=VW[V]();cardLabels();AF&&AF()}
 
@@ -163,7 +166,7 @@ function kmInfo(){const d=X.date,ex=D.km.find(r=>r.date==d),v=X.odo===null?(ex?e
 function kmLive(){const k=kmInfo(),c=(l,v,x='')=>`<div class="col-md-2 col-6"><div class="small text-muted">${l}</div><b class="${x}">${v}</b></div>`;
   return`<div class="row g-2 mt-1">${c('Relevé précédent',fn(k.prev,' km'))}${c('Compteur actuel',fn(k.cur,' km'))}${c('Distance du jour',k.dist==null?'-':fn(k.dist,' km'),k.dist<0?'text-danger':'')}${c('Distance du mois',fn(k.m,' km'))}${c('Total depuis le début',fn(k.t,' km'))}</div>${k.dist<0?'<div class="text-danger small mt-1">Le compteur est inférieur au relevé précédent.</div>':''}`}
 const updKm=()=>{const e=$('#kmlive');if(e)e.innerHTML=kmLive();const g=$('#gaugebox');if(g)g.innerHTML=gauge(kmInfo().cur)};
-function xrows(k){const cs=k=='xl'?D.s.ce:D.s.cr;return X[k].map((r,i)=>`<div class="row g-2 mb-2"><div class="col-md-3 col-6"><select class="form-select" onchange="X.${k}[${i}].cat=this.value${k=='rl'?';render()':''}">${cs.map(c=>`<option ${c==(r.cat||cs[0])?'selected':''}>${esc(c)}</option>`).join('')}</select></div><div class="col-md-5 col-12">${descCtl(k,i,r)}</div><div class="col-md-3 col-8"><input class="form-control" type="number" step="any" inputmode="decimal" placeholder="Montant (DH)" value="${esc(r.amt)}" oninput="X.${k}[${i}].amt=this.value;X.${k}[${i}].amtAuto=false"></div><div class="col-md-1 col-4"><button class="btn btn-light" title="Retirer" onclick="X.${k}.splice(${i},1);if(!X.${k}.length)X.${k}.push({cat:'',desc:'',amt:''});render()">×</button></div></div>`).join('')}
+function xrows(k){const cs=k=='xl'?D.s.ce:D.s.cr;return X[k].map((r,i)=>`<div class="row g-2 mb-2"><div class="col-md-3 col-6"><select class="form-select" onchange="X.${k}[${i}].cat=this.value${k=='rl'?';render()':''}">${cs.map(c=>`<option ${c==(r.cat||cs[0])?'selected':''}>${esc(c)}</option>`).join('')}</select></div><div class="col-md-5 col-12">${descCtl(k,i,r)}</div><div class="col-md-3 col-8"><input class="form-control" type="number" step="any" inputmode="decimal" placeholder="Montant (${esc(D.s.cur)})" value="${esc(r.amt)}" oninput="X.${k}[${i}].amt=this.value;X.${k}[${i}].amtAuto=false"></div><div class="col-md-1 col-4"><button class="btn btn-light" title="Retirer" onclick="X.${k}.splice(${i},1);if(!X.${k}.length)X.${k}.push({cat:'',desc:'',amt:''});render()">×</button></div></div>`).join('')}
 function saiSave(){const d=X.date;if(!d)return toast('Date requise',1);
   const odo=X.odo===''||X.odo==null?null:num(X.odo),ex=D.km.find(r=>r.date==d);
   if(X.odo!==null&&X.odo!==''&&(isNaN(odo)||odo<0))return toast('Compteur invalide',1);
@@ -189,7 +192,7 @@ const FL={exp:[dt,cat('ce'),ds,am,nt],rev:[dt,dsr,{...cat('cr'),x:'onchange="stu
  oil:[dt,od,{n:'ivl',l:'Intervalle (km)',t:'number',o:1},{n:'type',l:'Type d\'huile',t:'text',o:1},{...am,o:1},nt]};
 function fld(f,rec){let v=rec?rec[f.n]:null;if(f.n=='full'&&rec)v=rec.full?'Plein complet':'Partiel';
   if(f.t=='stu')return stuField(rec);
-  if(f.t=='sel')return`<div class="col-md-3 col-6"><label class="form-label small">${f.l}</label><select class="form-select" id="f_${f.n}" ${f.x||''}>${f.opts().map(o=>`<option ${o==v?'selected':''}>${esc(o)}</option>`).join('')}</select></div>`;
+  if(f.t=='sel')return`<div class="col-md-3 col-6"><label class="form-label small">${cu(f.l)}</label><select class="form-select" id="f_${f.n}" ${f.x||''}>${f.opts().map(o=>`<option ${o==v?'selected':''}>${esc(o)}</option>`).join('')}</select></div>`;
   return inp('f_'+f.n,f.l,v!=null?v:(f.t=='date'?today():(f.n=='ppl'&&!rec?lastPpl():'')),f.t,'col-md-3 col-6',f.x||'')}
 const lastPpl=()=>{const f=srt(D.fuel)[0];return f&&f.ppl?+f.ppl.toFixed(2):D.s.price};
 function fuelCalc(){const a=num($('#f_amt').value||''),p=num($('#f_ppl').value||''),e=$('#f_liters');if(e&&a>0&&p>0)e.value=(a/p).toFixed(2)}
@@ -235,7 +238,7 @@ const saveRem=()=>{const r=$('#rem').value.trim(),t=$('#tank').value.trim(),q=$(
   if((rv!=null&&(isNaN(rv)||rv<0))||(tv!=null&&(isNaN(tv)||tv<=0))||(qv!=null&&(isNaN(qv)||qv<=0)))return toast('Valeur invalide',1);
   const md=$('#l100mode').value;if(md=='ref'&&qv==null)return toast('Renseignez la consommation de référence pour l\'utiliser',1);
   if(rv!=null){const o=lastOdo();if(o==null)return toast('Enregistrez d\'abord un compteur',1);D.s.remain={l:rv,odo:o,date:today(),ts:Date.now()}}D.s.tank=tv;D.s.l100ref=qv;D.s.l100mode=md;save();render();toast('Mise à jour effectuée : autonomie recalculée')};
-function page(k){const f=F[k]||(F[k]={q:'',cat:'',from:'',to:'',sort:'d'}),rec=E[k]?D[k].find(x=>x.id==E[k]):null,cats=k=='exp'?D.s.ce:k=='rev'?D.s.cr:null,cols=COL[k],T_={exp:'dépense',rev:'recette',km:'relevé',fuel:'plein',oil:'vidange'}[k];
+function page(k){const f=F[k]||(F[k]={q:'',cat:'',from:'',to:'',sort:'d'}),rec=E[k]?D[k].find(x=>x.id==E[k]):null,lim=f.lim||100,cats=k=='exp'?D.s.ce:k=='rev'?D.s.cr:null,cols=COL[k],T_={exp:'dépense',rev:'recette',km:'relevé',fuel:'plein',oil:'vidange'}[k];
   let rows=(k=='km'?kmRows():D[k]).filter(r=>(!f.from||r.date>=f.from)&&(!f.to||r.date<=f.to)&&(!f.cat||r.cat==f.cat)&&(!f.q||JSON.stringify(r).toLowerCase().includes(f.q.toLowerCase())));
   rows=f.sort=='m'?rows.slice().sort((a,b)=>(b.amt||b.dist||0)-(a.amt||a.dist||0)):srt(rows,f.sort=='a');
   const sel=(a,t)=>`<option value="${a}" ${f.sort==a?'selected':''}>${t}</option>`;
@@ -246,8 +249,8 @@ function page(k){const f=F[k]||(F[k]={q:'',cat:'',from:'',to:'',sort:'d'}),rec=E
   return`<div class="card p-3 mb-3"><b class="mb-2">${rec?'Modifier':'Ajouter'} — ${T_}</b><div class="row g-2 align-items-end">${FL[k].map(x=>fld(x,rec)).join('')}
    <div class="col-md-3 col-6"><button class="btn btn-acc" onclick="sub('${k}')"><i class="fa-solid fa-check"></i> Enregistrer</button> ${rec?`<button class="btn btn-light" onclick="E['${k}']=null;render()">Annuler</button>`:''}</div></div></div>
   ${pre(k)}${filt}<div class="card"><div class="table-responsive"><table class="table table-hover table-cards mb-0"><thead><tr>${cols.map(c=>`<th class="${c[2]?'num':''}">${c[0]}</th>`).join('')}<th></th></tr></thead><tbody>
-  ${rows.map(r=>`<tr>${cols.map(c=>`<td class="${c[2]?'num':''}">${c[1](r)}</td>`).join('')}<td class="num">${r.fid?'<small class="text-muted">lié (carburant/vidange)</small>':`<a class="btn btn-sm btn-light" onclick="edit('${k}','${r.id}')" title="Modifier"><i class="fa-solid fa-pen"></i></a> <a class="btn btn-sm btn-light text-danger" onclick="del('${k}','${r.id}')" title="Supprimer"><i class="fa-solid fa-trash"></i></a>`}</td></tr>`).join('')||`<tr><td colspan="${cols.length+1}" class="text-center text-muted p-4">Aucune donnée</td></tr>`}
-  </tbody><tfoot><tr class="fw-bold">${cols.map((c,i)=>`<td class="${c[2]?'num':''}">${i==0?'Total ('+rows.length+')':c[3]?c[3](rows):''}</td>`).join('')}<td></td></tr></tfoot></table></div></div>`}
+  ${rows.slice(0,lim).map(r=>`<tr>${cols.map(c=>`<td class="${c[2]?'num':''}">${c[1](r)}</td>`).join('')}<td class="num">${r.fid?'<small class="text-muted">lié (carburant/vidange)</small>':`<a class="btn btn-sm btn-light" onclick="edit('${k}','${r.id}')" title="Modifier"><i class="fa-solid fa-pen"></i></a> <a class="btn btn-sm btn-light text-danger" onclick="del('${k}','${r.id}')" title="Supprimer"><i class="fa-solid fa-trash"></i></a>`}</td></tr>`).join('')||`<tr><td colspan="${cols.length+1}" class="text-center text-muted p-4">Aucune donnée</td></tr>`}
+  </tbody><tfoot><tr class="fw-bold">${cols.map((c,i)=>`<td class="${c[2]?'num':''}">${i==0?'Total ('+rows.length+')':c[3]?c[3](rows):''}</td>`).join('')}<td></td></tr></tfoot></table></div>${rows.length>lim?`<div class="text-center p-2"><button class="btn btn-sm btn-light" onclick="F['${k}'].lim=${lim}+100;render()">Afficher plus (${rows.length-lim} restants)</button></div>`:''}</div>`}
 const VW={sai:VW_sai,hkm:()=>page('km'),hexp:()=>page('exp'),hrev:()=>page('rev'),oil:()=>page('oil')};
 VW.fuel=()=>{const h=page('fuel');AF=()=>{const cs=fstat().cs,ms=monthly();ch('f1','line',cs.map(c=>fd(c.date)),[{label:'L/100 km',data:cs.map(c=>c.l100)}]);ch('f2','bar',ms.map(x=>x.name.slice(0,4)),[{label:'Carburant (DH)',data:ms.map(x=>x.fe)}]);const pf=fsort().filter(f=>f.ppl>0);ch('f3','line',pf.map(f=>fd(f.date)),[{label:'Prix payé (DH/L)',data:pf.map(f=>f.ppl)},{label:'Prix paramétré (DH/L)',data:pf.map(()=>D.s.price),borderDash:[6,4],pointRadius:0}])};return h};
 
@@ -389,7 +392,8 @@ VW.stat=()=>{const ms=monthly(),r=SR(),t=T(r),a=avgs(ms),L=ms.map(x=>x.name.slic
   <h2 class="sec">Résultat journalier (30 derniers jours d'activité)</h2><div class="card"><div class="table-responsive"><table class="table table-cards mb-0"><thead><tr><th>Date</th><th class="num">Km</th><th class="num">Dépenses</th><th class="num">Recettes</th><th class="num">Résultat</th></tr></thead><tbody>${Object.keys(days).sort().reverse().slice(0,30).map(d=>{const x=days[d];return`<tr><td>${fd(d)}</td><td class="num">${fn(x.km,' km')}</td><td class="num">${fm(x.e)}</td><td class="num">${fm(x.v)}</td><td class="num ${x.v-x.e<0?'text-danger':'text-success'}">${fm(x.v-x.e)}</td></tr>`}).join('')||'<tr><td colspan="5" class="text-center text-muted p-3">Aucune activité</td></tr>'}</tbody></table></div></div>`};
 
 /* ===== Exports Excel & PDF ===== */
-function sheet(k,r){const S=a=>srt(a.filter(x=>inR(x.date,r)),1),n=(a,i)=>a[i];
+function sheet(k,r){const a=sheet0(k,r);a[1]=a[1].map(cu);return a}
+function sheet0(k,r){const S=a=>srt(a.filter(x=>inR(x.date,r)),1),n=(a,i)=>a[i];
   if(k=='exp'||k=='rev')return[k=='exp'?'Dépenses':'Recettes',['Date','Catégorie','Description','Montant (DH)','Notes'],S(D[k]).map(x=>[fd(x.date),x.cat,x.desc,x.amt,x.note]),[3],[3]];
   if(k=='km')return['Kilométrage',['Date','Relevé précédent','Compteur (km)','Distance (km)'],kmRows().filter(x=>inR(x.date,r)).map(x=>[fd(x.date),x.prev,x.odo,x.dist]),[],[3]];
   if(k=='fuel')return['Pleins',['Date','Compteur (km)','Litres','Montant (DH)','Prix/L (DH)','Type'],S(D.fuel).map(x=>[fd(x.date),x.odo,x.liters,x.amt,x.ppl,x.full?'Complet':'Partiel']),[3,4],[2,3]];
@@ -398,7 +402,7 @@ function sheet(k,r){const S=a=>srt(a.filter(x=>inR(x.date,r)),1),n=(a,i)=>a[i];
   return['Statistiques',['Mois','Km','Dépenses (DH)','Recettes (DH)','Solde (DH)','Carburant (DH)','Dép./km','Rec./km'],monthly().map(x=>[x.name,x.km,x.e,x.v,x.net,x.fe,x.epk,x.vpk]),[2,3,4,5],[1,2,3,4,5]]}
 function xl(keys,name,r=ALL){const wb=XLSX.utils.book_new();keys.forEach(k=>{const[n,h,rows,money,tot]=sheet(k,r),tr=h.map((_,i)=>i==0?'Total':tot.includes(i)?rows.reduce((s,x)=>s+(+x[i]||0),0):''),ws=XLSX.utils.aoa_to_sheet([h,...rows,tr]);
   ws['!cols']=h.map((x,i)=>({wch:Math.max(x.length,...rows.map(q=>String(q[i]??'').length))+3}));
-  for(let q=1;q<=rows.length+1;q++)money.forEach(c=>{const a=ws[XLSX.utils.encode_cell({r:q,c})];if(a&&typeof a.v=='number')a.z='#,##0.00 "DH"'});XLSX.utils.book_append_sheet(wb,ws,n)});
+  for(let q=1;q<=rows.length+1;q++)money.forEach(c=>{const a=ws[XLSX.utils.encode_cell({r:q,c})];if(a&&typeof a.v=='number')a.z='#,##0.00 "'+D.s.cur+'"'});XLSX.utils.book_append_sheet(wb,ws,n)});
   XLSX.writeFile(wb,name+'-'+slug(D.s.veh)+'-'+today()+'.xlsx')}
 const monthR=()=>{const k=RMv();return[k+'-01',k+'-31']};
 function pdfBuild(k){const{jsPDF}=window.jspdf,d=new jsPDF();let y=34;const now=new Date(),r=k=='oil'?ALL:k=='mois'?monthR():SR(),t=T(r),ti={mois:'Rapport financier mensuel',saison:'Rapport saisonnier complet',exp:'Détail des dépenses',rev:'Détail des recettes',km:'Rapport kilométrage',fuel:'Rapport carburant',oil:'Historique des vidanges'}[k],per=k=='mois'?MN[+RMv().slice(5,7)-1]+' '+RMv().slice(0,4):k=='oil'?'Historique complet':slabel(sy()),cl=s=>String(s).replace(/[\u202f\u00a0]/g,' ');
@@ -416,12 +420,12 @@ function pdfBuild(k){const{jsPDF}=window.jspdf,d=new jsPDF();let y=34;const now=
   return{d,name:'motor-manager-'+slug(D.s.veh)+'-'+k+'-'+today()+'.pdf',txt:waSummary(k,per,t)}}
 VW.rep=()=>{const b=(f,l,i)=>`<button class="btn btn-outline-dark btn-sm me-1 mb-1" onclick="${f}"><i class="fa-solid fa-${i}"></i> ${l}</button>`;
   const xb=(l,ks,n,r)=>b(`xl(${JSON.stringify(ks).replace(/"/g,"'")},'${n}',${r})`,l,'file-excel');
-  return`<div class="row g-3"><div class="col-lg-6"><div class="card p-3 h-100"><b>Exports Excel</b><p class="small text-muted">Tri chronologique, formats DH et dates, totaux, colonnes ajustées.</p>${xb('Rapport complet',['exp','rev','km','fuel','cyc','oil','stat'],'rapport-complet','ALL')}${xb('Rapport mensuel',['exp','rev','km','fuel','cyc','oil'],'rapport-mensuel','monthR()')}${xb('Rapport saisonnier',['exp','rev','km','fuel','cyc','oil','stat'],'rapport-saisonnier','SR()')}${xb('Dépenses',['exp'],'depenses','ALL')}${xb('Recettes',['rev'],'recettes','ALL')}${xb('Kilométrage',['km'],'kilometrage','ALL')}${xb('Consommation carburant',['fuel','cyc'],'carburant','ALL')}${xb('Vidanges',['oil'],'vidanges','ALL')}</div></div>
+  return`<div class="row g-3"><div class="col-lg-6"><div class="card p-3 h-100"><b>Exports Excel</b><p class="small text-muted">Tri chronologique, formats monétaires et dates, totaux, colonnes ajustées.</p>${xb('Rapport complet',['exp','rev','km','fuel','cyc','oil','stat'],'rapport-complet','ALL')}${xb('Rapport mensuel',['exp','rev','km','fuel','cyc','oil'],'rapport-mensuel','monthR()')}${xb('Rapport saisonnier',['exp','rev','km','fuel','cyc','oil','stat'],'rapport-saisonnier','SR()')}${xb('Dépenses',['exp'],'depenses','ALL')}${xb('Recettes',['rev'],'recettes','ALL')}${xb('Kilométrage',['km'],'kilometrage','ALL')}${xb('Consommation carburant',['fuel','cyc'],'carburant','ALL')}${xb('Vidanges',['oil'],'vidanges','ALL')}</div></div>
   <div class="col-lg-6"><div class="card p-3 h-100"><b>Rapports PDF</b><p class="small text-muted">Indicateurs, graphique (rapports mensuel et saisonnier), coût au km, entretien à prévoir, tableaux et totaux. Le mois choisi vaut aussi pour l'export Excel mensuel.</p><div class="row g-2 mb-2"><div class="col-md-4 col-6"><label class="form-label small">Mois (rapport mensuel)</label><input type="month" class="form-control" value="${RMv()}" onchange="RM=this.value;render()"></div>${ssel()}</div>${b("pdf('mois')",'Mensuel','file-pdf')}${b("pdf('saison')",'Saisonnier','file-pdf')}${b("pdf('exp')",'Dépenses','file-pdf')}${b("pdf('rev')",'Recettes','file-pdf')}${b("pdf('km')",'Kilométrage','file-pdf')}${b("pdf('fuel')",'Carburant','file-pdf')}${b("pdf('oil')",'Vidanges','file-pdf')}
   <hr class="my-3"><b><i class="fa-brands fa-whatsapp"></i> Partager sur WhatsApp</b><p class="small text-muted mt-1">Sur téléphone, le menu de partage s'ouvre avec le PDF joint : choisissez WhatsApp. Sinon le PDF est téléchargé et WhatsApp s'ouvre avec le résumé : joignez simplement le fichier.</p>${b("pdfShare('mois')",'PDF mensuel','share-nodes')}${b("pdfShare('saison')",'PDF saisonnier','share-nodes')}${b("waText('mois')",'Résumé mensuel (texte)','comment')}${b("waText('saison')",'Résumé saisonnier (texte)','comment')}</div></div></div>`};
 
 /* ===== Sauvegarde locale JSON ===== */
-const APP_VER='2026.12.02';
+const APP_VER='2026.12.03';
 /* Un seul véhicule : format v2, lisible par TOUTES les versions de l'app. Plusieurs véhicules : format v3 (versions récentes uniquement). */
 const snapshot=()=>{const vs=DB.list.map(v=>{const d=JSON.parse(JSON.stringify(v));delete d.s.gh;return d}),b={app:'motor-manager-pro',exportedAt:new Date().toISOString(),appVersion:APP_VER};return vs.length==1?{...b,version:2,data:vs[0]}:{...b,version:3,data:{act:DB.act,vehicles:vs}}};
 const hash=o=>{const s=JSON.stringify(o);let h=5381;for(let i=0;i<s.length;i++)h=(h*33^s.charCodeAt(i))>>>0;return h+':'+s.length};
@@ -429,8 +433,8 @@ const validV=d=>d&&d.s&&['km','exp','rev','fuel','oil'].every(k=>Array.isArray(d
 const badB=o=>o&&o.app=='motor-manager-pro'&&o.version>3?'Cette sauvegarde vient d\'une version plus récente de l\'application : mettez cet appareil à jour (Sauvegarde › Mettre à jour l\'application) puis réessayez':'Sauvegarde invalide ou version non prise en charge';
 function validB(o){return o&&o.app=='motor-manager-pro'&&typeof o.version=='number'&&o.version<=3&&o.data&&(o.version>=3?Array.isArray(o.data.vehicles)&&o.data.vehicles.length>0&&o.data.vehicles.every(validV):validV(o.data))}
 function restore(o,src,fromGh){if(!validB(o))return toast(badB(o),1);const vs=o.version>=3?o.data.vehicles:[o.data],c=k=>vs.reduce((a,v)=>a+v[k].length,0);
-  if(!confirm('Restaurer la sauvegarde '+src+' du '+new Date(o.exportedAt).toLocaleString('fr-FR')+' ?\n\n'+vs.length+' véhicule'+(vs.length>1?'s':'')+' : '+c('km')+' relevés, '+c('exp')+' dépenses, '+c('rev')+' recettes, '+c('fuel')+' pleins, '+c('oil')+' vidanges.\n\nLes données actuelles de cet appareil seront REMPLACÉES.'))return;
-  const list=vs.map(v=>{const d=merge(def(),v);d.id=v.id||uid();return d}),act=o.version>=3&&list.some(v=>v.id==o.data.act)?o.data.act:list[0].id;
+  if(!confirm('Restaurer la sauvegarde '+src+' du '+new Date(o.exportedAt).toLocaleString('fr-FR')+' ?\n\n'+vs.length+' véhicule'+(vs.length>1?'s':'')+' : '+c('km')+' relevés, '+c('exp')+' dépenses, '+c('rev')+' recettes, '+c('fuel')+' pleins, '+c('oil')+' vidanges.\n\nLes données actuelles de cet appareil seront REMPLACÉES.'+(D.s.gh.sync?'\n\nSynchronisation ACTIVE : ce qui est absent de cette sauvegarde sera aussi supprimé sur vos autres appareils.':'')))return;
+  const list=vs.map(v=>{const d=merge(def(),v);d.id=sid(v.id)||uid();return d}),act=o.version>=3&&list.some(v=>v.id==o.data.act)?o.data.act:list[0].id;
   DB={v:3,act,list,gh:DB.gh};D=list.find(v=>v.id==act);linkGh();SY=null;Object.keys(E).forEach(k=>E[k]=null);save(true);if(fromGh){M.hash=hash(snapshot().data);M.dirty=false}else{M.dirty=true}saveM();render();toast('Données restaurées : statistiques recalculées')}
 function jsonOut(){M.local=new Date().toISOString();saveM();const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(snapshot(),null,1)],{type:'application/json'}));a.download='motor-manager-backup-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);if(V=='bak')render()}
 function jsonIn(i){const f=i.files[0];if(!f)return;f.text().then(t=>{try{restore(JSON.parse(t),f.name)}catch(e){toast('Fichier JSON illisible',1)}});i.value=''}
@@ -492,9 +496,7 @@ function syncState(){const g=D.s.gh;
 function syncIcon(){const e=$('#syncico');if(!e)return;const s=syncState();e.className='btn btn-sm btn-light syncico text-'+s.c;e.title=s.t;e.setAttribute('aria-label','Sauvegarde : '+s.t);e.innerHTML='<i class="fa-solid fa-'+s.i+'"></i><span class="lbl">'+s.l+'</span>'}
 async function ghTest(){ghCfg();stat('pending');try{const r=await api('');if(!r.ok)throw new Error(herr(r.status));const j=await r.json();if(j.permissions&&j.permissions.push===false)throw new Error('Le jeton n\'a pas le droit d\'écriture sur ce dépôt');
   stat('connected','');toast(j.private?'Connexion réussie (dépôt privé)':'Connexion réussie, mais le dépôt est PUBLIC : vos données seraient visibles par tous',!j.private)}catch(e){stat('fail',e.message);toast(e.message,1)}}
-async function put(path,txt,msg){for(let i=0;i<2;i++){const g=D.s.gh;let sha;const r=await api(path,{q:'?ref='+encodeURIComponent(g.branch)});if(r.ok)sha=(await r.json()).sha;else if(r.status!=404)throw new Error(herr(r.status));
-  const p=await api(path,{m:'PUT',b:{message:msg,content:b64(txt),branch:g.branch,sha}});if(p.ok)return;if((p.status==409||p.status==422)&&i==0)continue;throw new Error(herr(p.status))}}
-let busy=false,tm=null;
+let busy=false;
 function ghPush(manual){return ghBackup(manual)}
 function sched(){if(!tok())return;M.dirty=true;syncIcon()}
 function periodic(){const g=D.s.gh;if(!tok()||!g.owner||!g.repo||busy)return;const f=g.freq=='manual'?'manual':g.freq=='weekly'?'weekly':'daily';
@@ -595,7 +597,7 @@ function syStatus(){const s={ok:['success','Synchronisé'],pending:['warning','S
   return`<div class="small"><span class="badge text-bg-${s[0]} me-2">${s[1]}</span>Dernière synchronisation : <b>${M.syLast?new Date(M.syLast).toLocaleString('fr-FR'):'jamais'}</b>${M.syErr?`<br><span class="text-danger">Dernière erreur : ${esc(M.syErr)}</span>`:''}</div>`}
 function syIcon(){syncIcon()}
 function syStat(s,e){M.sy=s;if(e!==undefined)M.syErr=e;saveM();const el=$('#syst');if(el)el.innerHTML=syStatus();syIcon()}
-function applySync(mj){const list=JSON.parse(mj).map(v=>{const d=merge(def(),v);d.id=v.id;return d});if(!list.length)throw new Error('Synchronisation annulée : le résultat ne contient aucun véhicule');
+function applySync(mj){const list=JSON.parse(mj).map(v=>{const d=merge(def(),v);d.id=sid(v.id);return d});if(!list.length)throw new Error('Synchronisation annulée : le résultat ne contient aucun véhicule');
   const ed=editing(),act=list.some(v=>v.id==DB.act)?DB.act:list[0].id;
   DB={v:3,act,list,gh:DB.gh};D=list.find(v=>v.id==act);linkGh();SY=null;
   if(!ed){Object.keys(E).forEach(k=>E[k]=null);Object.keys(F).forEach(k=>delete F[k])}
@@ -730,7 +732,7 @@ async function impFile(i){const f=i.files[0];if(!f)return;const forced=$('#imp_k
   catch(e){i.value='';toast('Fichier illisible',1)}}
 function impPaste(){const t=$('#imp_txt').value;if(!t.trim())return toast('Collez d\'abord les lignes',1);impShow(analyse([{kind:$('#imp_pk').value,rows:textRows(t)}],[]))}
 function impTpl(){const wb=XLSX.utils.book_new(),add=(n,h,w)=>{const ws=XLSX.utils.aoa_to_sheet([h]);ws['!cols']=w.map(x=>({wch:x}));XLSX.utils.book_append_sheet(wb,ws,n)};
-  add('Kilométrage',['Date','Compteur (km)'],[14,16]);add('Dépenses',['Date','Catégorie','Description','Montant (DH)'],[14,16,34,14]);add('Recettes',['Date','Catégorie','Description','Montant (DH)'],[14,16,34,14]);
+  add('Kilométrage',['Date','Compteur (km)'],[14,16]);add('Dépenses',['Date','Catégorie','Description',cu('Montant (DH)')],[14,16,34,14]);add('Recettes',['Date','Catégorie','Description',cu('Montant (DH)')],[14,16,34,14]);
   const a=XLSX.utils.aoa_to_sheet([['Aide'],['Date : JJ/MM/AAAA (ex. 15/09/2026).'],['Kilométrage : un relevé de compteur par jour, valeurs croissantes.'],['Dépenses / Recettes : une ligne par opération ; plusieurs lignes le même jour sont permises.'],['Catégories existantes — dépenses : '+D.s.ce.join(', ')+' ; recettes : '+D.s.cr.join(', ')+'. Une catégorie inconnue sera créée.'],['Les lignes déjà présentes dans l\'application sont ignorées : réimporter le même fichier est sans risque.']]);a['!cols']=[{wch:110}];XLSX.utils.book_append_sheet(wb,a,'Aide');XLSX.writeFile(wb,'modele-import-motor-manager.xlsx')}
 VW.imp=()=>{const op=`<option value="km">Kilométrage</option><option value="exp">Dépenses</option><option value="rev">Recettes</option>`;
   return`<div class="row g-3"><div class="col-lg-6"><div class="card p-3 h-100"><b>Importer un fichier Excel ou CSV</b><p class="small text-muted">Un classeur avec des feuilles nommées Kilométrage, Dépenses et Recettes est reconnu automatiquement (la feuille Stats, calculée, est ignorée). Pour un CSV ou une feuille au nom différent, choisissez le type.</p>
@@ -751,9 +753,8 @@ VW.ins=()=>{const pl=plat(),sec=location.protocol=='https:'||location.hostname==
   <div class="row g-3 mb-3">${card('pc','PC (Chrome ou Edge)','desktop','<li>Ouvrez l\'adresse HTTPS de l\'application.</li><li>Cliquez sur l\'icône <b>Installer</b> à droite de la barre d\'adresse, ou sur le bouton ci-dessus.</li><li>Autre voie : menu ⋮ › <b>Enregistrer et partager › Installer</b> (Edge : ⋯ › Applications › Installer ce site).</li><li>Une icône apparaît sur le bureau et dans le menu Démarrer.</li>')}
   ${card('android','Android (Chrome)','mobile-screen','<li>Ouvrez l\'adresse HTTPS dans Chrome.</li><li>Appuyez sur <b>Installer l\'application</b> (bouton ci-dessus ou bandeau du bas).</li><li>Sinon : menu ⋮ › <b>Installer l\'application</b> (ou « Ajouter à l\'écran d\'accueil »).</li><li>L\'icône apparaît dans vos applications.</li>')}
   ${card('ios','iPhone / iPad (Safari)','apple','<li>Ouvrez l\'adresse HTTPS dans <b>Safari</b>.</li><li>Touchez le bouton <b>Partager</b> (carré avec une flèche).</li><li>Choisissez <b>Sur l\'écran d\'accueil</b>, puis <b>Ajouter</b>.</li><li>Lancez l\'application depuis cette icône : l\'installation iOS ne montre pas de bouton automatique.</li>')}</div>
-  <div class="card p-3 mb-3"><b>Héberger l'application (nécessaire pour l'installer)</b><ol class="small mt-2 mb-2 ps-3"><li>Créez un dépôt GitHub pour l'application (le code seul, aucune donnée personnelle).</li><li>Déposez-y : <code>index.html, styles.css, app.js, sw.js, manifest.json, icon-192.png, icon-512.png, icon-maskable-192.png, icon-maskable-512.png, apple-touch-icon.png</code> (10 fichiers, tous à la racine du dépôt).</li><li>Dépôt › <b>Settings › Pages › Deploy from a branch › main / (root)</b> : GitHub donne une adresse <code>https://votre-nom.github.io/nom-du-depot/</code>.</li><li>Ouvrez cette adresse sur chaque appareil, <b>deux fois</b> avec internet (pour la mise en cache hors ligne), puis installez.</li><li>Pour la sauvegarde des données, utilisez un <b>autre dépôt privé</b> et un jeton limité à ce seul dépôt (Paramètres › Sauvegarde GitHub).</li></ol></div>
   <div class="card p-3 mb-3"><b><i class="fa-solid fa-screwdriver-wrench"></i> L'application ne s'ouvre pas sur le téléphone ?</b><ol class="small mt-2 mb-2 ps-3"><li>Ouvrez l'adresse <b>https://…github.io/…</b> dans Chrome : un fichier téléchargé ou ouvert depuis le gestionnaire de fichiers (file://, content://) ne peut ni s'installer ni utiliser le mode hors ligne.</li><li>Avec internet, appuyez sur <b>Réparer</b> ci-dessous (vide le cache de cette application seulement), puis rouvrez-la.</li><li>Si l'ancienne icône reste cassée : désinstallez-la (appui long › Désinstaller), rouvrez l'adresse dans Chrome et réinstallez.</li><li>Après chaque mise à jour des fichiers sur GitHub, attendez 1 à 2 minutes avant de recharger.</li></ol><button class="btn btn-outline-dark btn-sm" onclick="mmpRepair()"><i class="fa-solid fa-rotate"></i> Réparer l'application</button></div>
-  <div class="alert alert-warning small mb-0"><b>Les données restent sur chaque appareil</b> (PC, téléphone et application installée ont chacun leur propre stockage). Pour les transférer ou les synchroniser : sauvegardez sur GitHub (ou en JSON) puis, sur l'autre appareil, onglet Sauvegarde › « Voir les sauvegardes et restaurer » et choisissez la sauvegarde voulue. Si vous avez déjà saisi des données avec une autre adresse (par exemple le fichier ouvert directement), exportez-les d'abord en JSON, puis restaurez-les dans la version installée.</div>`};
+  <div class="alert alert-info small mb-0"><b>Plusieurs appareils</b> : chaque appareil (PC, téléphone, application installée) garde ses données dans son propre stockage. Pour les partager automatiquement, configurez GitHub puis activez la <b>Synchronisation automatique</b> (page Sauvegarde) sur chaque appareil. Si vous avez déjà saisi des données avec une autre adresse (par exemple un fichier ouvert directement), exportez-les d'abord en JSON, puis restaurez-les dans la version installée.</div>`};
 
 /* ===== Démarrage (mode hors ligne via service worker, sur http/https) ===== */
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(()=>{});
