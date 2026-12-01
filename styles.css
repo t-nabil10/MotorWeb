@@ -76,3 +76,10 @@ textarea.form-control{font-size:.9rem}
 #upd button{border:0;border-radius:8px;padding:6px 12px;font-weight:700}
 #upd #upd_go{background:var(--acc);color:var(--navy)}
 #upd #upd_x{background:transparent;color:#cbd3e6;padding:6px 8px}
+
+/* Icône d'état de la sauvegarde automatique (en-tête) */
+.syncico{display:flex;align-items:center;gap:6px;font-weight:600;font-size:.8rem;border:1px solid var(--line);white-space:nowrap}
+.syncico .lbl{display:none}
+@media(min-width:768px){.syncico .lbl{display:inline}}
+#syncico{margin-left:auto}
+#syncico+#vsel{margin-left:8px}
