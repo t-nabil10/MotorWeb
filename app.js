@@ -1,7 +1,7 @@
 'use strict';
 /* ===== MOTOR MANAGER PRO v2 — données & utilitaires ===== */
 const KEY='mmp_v3',K2='mmp_v2',KT='mmp_gh_token',KM='mmp_meta',MN=['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
-const def=()=>({v:2,s:{veh:'Mon véhicule',start:9,end:6,price:15.2,ivl:5000,warn:500,big:500,cur:'DH',rd:14,bud:{},remain:null,tank:null,l100ref:null,l100mode:'auto',ce:['Carburant','Parking','Entretien','Vidange','Assurance','Autres'],cr:['Cours','Parking','Autres'],students:[],gh:{owner:'',repo:'',branch:'main',path:'backups/motor-manager-backup.json',dir:'backups/',freq:'daily',keep:0,snap:false,sync:false}},km:[],exp:[],rev:[],fuel:[],oil:[],rem:[]});
+const def=()=>({v:2,s:{veh:'Mon véhicule',start:9,end:6,price:15.2,ivl:5000,warn:500,big:500,cur:'DH',rd:14,bud:{},remain:null,tank:null,l100ref:null,l100mode:'auto',ce:['Carburant','Parking','Entretien','Vidange','Assurance','Autres'],cr:['Cours','Parking','Autres'],students:[],stprice:{},gh:{owner:'',repo:'',branch:'main',path:'backups/motor-manager-backup.json',dir:'backups/',freq:'daily',keep:0,snap:false}},km:[],exp:[],rev:[],fuel:[],oil:[],rem:[]});
 function merge(d,x){const gh=Object.assign(def().s.gh,x.s&&x.s.gh);Object.assign(d.s,x.s);d.s.gh=gh;['km','exp','rev','fuel','oil','rem'].forEach(k=>d[k]=Array.isArray(x[k])?x[k]:[]);return d}
 function load1(){try{let x=JSON.parse(localStorage.getItem(K2));if(!x){const o=JSON.parse(localStorage.getItem('mmp_v1'));if(o&&o.s){const sd={};o.km.forEach(r=>{if(!sd[r.date]||r.odo>sd[r.date].odo)sd[r.date]=r});x={s:{veh:o.s.veh,start:o.s.start,end:o.s.end,price:o.s.price,cur:o.s.cur,ce:o.s.ce,cr:o.s.cr},km:Object.values(sd).map(r=>({id:r.id,date:r.date,odo:r.odo})),exp:o.exp,rev:o.rev,fuel:o.fuel.map(f=>({...f,full:true})),oil:[]}}}if(x&&x.s)return merge(def(),x)}catch(e){}return def()}
 const nid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -11,8 +11,7 @@ let DB=loadDB(),D=DB.list.find(v=>v.id==DB.act)||DB.list[0],V='sai',AF=null;
 const linkGh=()=>DB.list.forEach(v=>v.s.gh=DB.gh);linkGh();const F={},E={},CH={},P={type:'saison',from:'',to:''};
 let M=Object.assign({st:'none',last:null,size:null,err:'',hash:null,local:null,dirty:false},(()=>{try{return JSON.parse(localStorage.getItem(KM))||{}}catch(e){return{}}})());
 const saveM=()=>localStorage.setItem(KM,JSON.stringify(M));
-let syT=null;
-const save=nd=>{localStorage.setItem(KEY,JSON.stringify(DB));if(!nd){M.dirty=true;saveM();sched();syncSoon()}};
+const save=nd=>{localStorage.setItem(KEY,JSON.stringify(DB));if(!nd){M.dirty=true;saveM();sched()}};
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const $=s=>document.querySelector(s);
 const nf=new Intl.NumberFormat('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -86,7 +85,7 @@ function tankState(kml,ov){if(!kml)return null;const tk=D.s.tank,rm=D.s.remain,l
 function gauge(cur){const f=fstat(),ur=D.s.l100mode=='ref'&&refKml(),m=ur?null:f.kml,kml=ur?refKml():(f.kml||refKml()),ts=tankState(kml,cur),box=h=>`<div class="card p-3 mb-3"><b class="mb-2"><i class="fa-solid fa-gas-pump"></i> Autonomie</b>${h}</div>`;
   if(!ts)return box('<div class="small text-muted">Pour l\'afficher : page Carburant › renseignez la capacité du réservoir (ou le carburant restant) et, tant qu\'aucun cycle plein→plein n\'est mesuré, une consommation de référence (L/100 km).</div>');
   const pct=Math.max(0,Math.min(100,ts.l/ts.cap*100)),c=pct<=20?'#b5523b':pct<=35?'#e9a23b':'#3d8361',len=157.08,arc='M10 62A50 50 0 0 1 110 62';
-  return box(`<div class="d-flex align-items-center gap-3 flex-wrap"><svg viewBox="0 0 120 72" width="190" role="img" aria-label="Jauge de carburant : ${Math.round(pct)} %"><path d="${arc}" fill="none" stroke="#e3e7ef" stroke-width="12" stroke-linecap="round"/><path d="${arc}" fill="none" stroke="${c}" stroke-width="12" stroke-linecap="round" stroke-dasharray="${len}" stroke-dashoffset="${(len*(1-pct/100)).toFixed(1)}"/><text x="60" y="52" text-anchor="middle" font-size="17" font-weight="700" fill="currentColor">${Math.round(pct)}%</text><text x="6.5" y="63" font-size="8" fill="#000000">E</text><text x="108" y="63" font-size="8" fill="#000000">F</text></svg>
+  return box(`<div class="d-flex align-items-center gap-3 flex-wrap"><svg viewBox="0 0 120 72" width="190" role="img" aria-label="Jauge de carburant : ${Math.round(pct)} %"><path d="${arc}" fill="none" stroke="#e3e7ef" stroke-width="12" stroke-linecap="round"/><path d="${arc}" fill="none" stroke="${c}" stroke-width="12" stroke-linecap="round" stroke-dasharray="${len}" stroke-dashoffset="${(len*(1-pct/100)).toFixed(1)}"/><text x="60" y="52" text-anchor="middle" font-size="17" font-weight="700" fill="currentColor">${Math.round(pct)}%</text><text x="6" y="71" font-size="8" fill="#6b7690">E</text><text x="108" y="71" font-size="8" fill="#6b7690">F</text></svg>
   <div><div style="font-size:1.8rem;font-weight:700;color:${c}">≈ ${Math.round(ts.km)} km</div><div class="small text-muted">${fn(ts.l,' L')} restants · basé sur ${fn(kml,' km/L')} (${m?'mesuré':'référence'})</div>${pct<=20?'<div class="small text-danger mt-1"><i class="fa-solid fa-triangle-exclamation"></i> Niveau bas : prévoyez un plein.</div>':''}</div></div>`)}
 function oilStat(){const l=srt(D.oil)[0];if(!l)return null;const ivl=l.ivl||D.s.ivl,cur=lastOdo()??l.odo,next=l.odo+ivl,rem=next-cur;
   return{l,ivl,cur,next,rem,pct:Math.max(0,(cur-l.odo)/ivl*100),c:rem<0?'danger':rem<=D.s.warn?'warning':'success',lbl:rem<0?'En retard':rem<=D.s.warn?'Bientôt dû':'À jour'}}
@@ -163,7 +162,7 @@ function kmInfo(){const d=X.date,ex=D.km.find(r=>r.date==d),v=X.odo===null?(ex?e
 function kmLive(){const k=kmInfo(),c=(l,v,x='')=>`<div class="col-md-2 col-6"><div class="small text-muted">${l}</div><b class="${x}">${v}</b></div>`;
   return`<div class="row g-2 mt-1">${c('Relevé précédent',fn(k.prev,' km'))}${c('Compteur actuel',fn(k.cur,' km'))}${c('Distance du jour',k.dist==null?'-':fn(k.dist,' km'),k.dist<0?'text-danger':'')}${c('Distance du mois',fn(k.m,' km'))}${c('Total depuis le début',fn(k.t,' km'))}</div>${k.dist<0?'<div class="text-danger small mt-1">Le compteur est inférieur au relevé précédent.</div>':''}`}
 const updKm=()=>{const e=$('#kmlive');if(e)e.innerHTML=kmLive();const g=$('#gaugebox');if(g)g.innerHTML=gauge(kmInfo().cur)};
-function xrows(k){const cs=k=='xl'?D.s.ce:D.s.cr;return X[k].map((r,i)=>`<div class="row g-2 mb-2"><div class="col-md-3 col-6"><select class="form-select" onchange="X.${k}[${i}].cat=this.value${k=='rl'?';render()':''}">${cs.map(c=>`<option ${c==(r.cat||cs[0])?'selected':''}>${esc(c)}</option>`).join('')}</select></div><div class="col-md-5 col-12">${descCtl(k,i,r)}</div><div class="col-md-3 col-8"><input class="form-control" type="number" step="any" inputmode="decimal" placeholder="Montant (DH)" value="${esc(r.amt)}" oninput="X.${k}[${i}].amt=this.value"></div><div class="col-md-1 col-4"><button class="btn btn-light" title="Retirer" onclick="X.${k}.splice(${i},1);if(!X.${k}.length)X.${k}.push({cat:'',desc:'',amt:''});render()">×</button></div></div>`).join('')}
+function xrows(k){const cs=k=='xl'?D.s.ce:D.s.cr;return X[k].map((r,i)=>`<div class="row g-2 mb-2"><div class="col-md-3 col-6"><select class="form-select" onchange="X.${k}[${i}].cat=this.value${k=='rl'?';render()':''}">${cs.map(c=>`<option ${c==(r.cat||cs[0])?'selected':''}>${esc(c)}</option>`).join('')}</select></div><div class="col-md-5 col-12">${descCtl(k,i,r)}</div><div class="col-md-3 col-8"><input class="form-control" type="number" step="any" inputmode="decimal" placeholder="Montant (DH)" value="${esc(r.amt)}" oninput="X.${k}[${i}].amt=this.value;X.${k}[${i}].amtAuto=false"></div><div class="col-md-1 col-4"><button class="btn btn-light" title="Retirer" onclick="X.${k}.splice(${i},1);if(!X.${k}.length)X.${k}.push({cat:'',desc:'',amt:''});render()">×</button></div></div>`).join('')}
 function saiSave(){const d=X.date;if(!d)return toast('Date requise',1);
   const odo=X.odo===''||X.odo==null?null:num(X.odo),ex=D.km.find(r=>r.date==d);
   if(X.odo!==null&&X.odo!==''&&(isNaN(odo)||odo<0))return toast('Compteur invalide',1);
@@ -173,8 +172,8 @@ function saiSave(){const d=X.date;if(!d)return toast('Date requise',1);
   if(odo==null&&!xs.length&&!rs.length)return toast('Rien à enregistrer',1);
   if(odo!=null){ex?ex.odo=odo:D.km.push({id:uid(),date:d,odo})}
   xs.forEach(r=>D.exp.push({id:uid(),date:d,note:'',...r}));rs.forEach(r=>D.rev.push({id:uid(),date:d,note:'',...r}));
-  const nn=[...new Set(rs.filter(r=>isCours(r.cat)&&r.desc&&r.desc.length<=40&&!stuAll().some(x=>norm(x)==norm(r.desc))).map(r=>r.desc))];
-  X.odo=null;X.xl=[{cat:'',desc:'',amt:''}];X.rl=[{cat:'',desc:'',amt:''}];save();render();toast('Journée enregistrée',0,nn.length?{l:'Ajouter '+(nn.length==1?'« '+nn[0]+' »':nn.length+' noms')+' aux élèves',f:()=>setStu([...stuAll(),...nn])}:undefined)}
+  const nn=[...new Set(rs.filter(r=>isCours(r.cat)&&r.desc&&r.desc.length<=40&&!stuAll().some(x=>norm(x)==norm(r.desc))).map(r=>r.desc))],np={};rs.forEach(r=>{if(nn.includes(r.desc)&&np[r.desc]==null)np[r.desc]=r.amt});
+  X.odo=null;X.xl=[{cat:'',desc:'',amt:''}];X.rl=[{cat:'',desc:'',amt:''}];save();render();toast('Journée enregistrée',0,nn.length?{l:'Ajouter '+(nn.length==1?'« '+nn[0]+' » ('+nf.format(np[nn[0]])+' '+D.s.cur+')':nn.length+' noms')+' aux élèves',f:()=>setStu([...stuAll(),...nn],Object.assign({},D.s.stprice||{},np))}:undefined)}
 const VW_sai=()=>{const ex=D.km.find(r=>r.date==X.date),ov=X.odo===null?(ex?ex.odo:''):X.odo;
   return`${bnr()}<div class="card p-3 mb-3"><div class="row g-2 align-items-end"><div class="col-md-3 col-6"><label class="form-label small">Date</label><input type="date" class="form-control" value="${X.date}" onchange="X.date=this.value;X.odo=null;render()"></div></div></div>
   <div id="gaugebox">${gauge()}</div><div class="card p-3 mb-3"><b class="mb-2"><i class="fa-solid fa-road"></i> Kilométrage ${ex?'<span class="badge text-bg-info">relevé existant : modification</span>':''}</b><div class="row g-2">${inp('odo','Compteur actuel (km)',ov,'number','col-md-3 col-12','oninput="X.odo=this.value;updKm()"')}</div><div id="kmlive">${kmLive()}</div></div>
@@ -184,7 +183,7 @@ const VW_sai=()=>{const ex=D.km.find(r=>r.date==X.date),ov=X.odo===null?(ex?ex.o
 
 /* ===== CRUD générique (historiques, carburant, vidange) ===== */
 const cat=k=>({n:'cat',l:'Catégorie',t:'sel',opts:()=>D.s[k]}),dt={n:'date',l:'Date',t:'date'},nt={n:'note',l:'Notes',t:'text',o:1},ds={n:'desc',l:'Description',t:'text',o:1},dsr={n:'desc',l:'Description / élève',t:'stu',o:1},am={n:'amt',l:'Montant (DH)',t:'number'},od={n:'odo',l:'Compteur (km)',t:'number'};
-const FL={exp:[dt,cat('ce'),ds,am,nt],rev:[dt,dsr,{...cat('cr'),x:'onchange="stuCat()"'},am,nt],km:[dt,od],
+const FL={exp:[dt,cat('ce'),ds,am,nt],rev:[dt,dsr,{...cat('cr'),x:'onchange="stuCat()"'},{...am,x:'oninput="this.dataset.auto=\'\'"'},nt],km:[dt,od],
  fuel:[dt,{...od,o:1},{n:'ppl',l:'Prix du litre (DH/L)',t:'number',o:1,x:'oninput="fuelCalc()"'},{...am,o:1,l:'Montant payé (DH)',x:'oninput="fuelCalc()"'},{n:'liters',l:'Litres ajoutés (calculé)',t:'number',o:1},{n:'full',l:'Type de plein',t:'sel',opts:()=>['Plein complet','Partiel']},nt],
  oil:[dt,od,{n:'ivl',l:'Intervalle (km)',t:'number',o:1},{n:'type',l:'Type d\'huile',t:'text',o:1},{...am,o:1},nt]};
 function fld(f,rec){let v=rec?rec[f.n]:null;if(f.n=='full'&&rec)v=rec.full?'Plein complet':'Partiel';
@@ -320,47 +319,53 @@ const pdf=k=>{const b=pdfBuild(k);b.d.save(b.name)};
 
 /* ===== Élèves : liste de noms, choix dans la saisie des cours (liste déroulante ou saisie libre) ===== */
 const isCours=c=>/cours/i.test(c||'');
-const stuAll=()=>D.s.students||[];
-function setStu(a){D.s.students=a;DB.list.forEach(v=>v.s.students=a.slice());save();render()}
-function stuAdd(){const el=$('#st_new'),ns=String(el.value||'').split(/[,;\n]/).map(x=>x.trim()).filter(Boolean),cur=stuAll(),
-    add=ns.filter((n,i)=>!cur.some(c=>norm(c)==norm(n))&&ns.findIndex(m=>norm(m)==norm(n))==i);
-  if(!ns.length)return toast('Saisissez au moins un nom',1);if(!add.length)return toast('Ces élèves sont déjà dans la liste',1);
-  setStu([...cur,...add]);toast(add.length+' élève'+(add.length>1?'s ajoutés':' ajouté'))}
+const stuAll=()=>D.s.students||[],stuPrice=n=>+((D.s.stprice||{})[n])||0,stuLbl=n=>esc(n)+(stuPrice(n)>0?' · '+nf.format(stuPrice(n))+' '+esc(D.s.cur):'');
+function setStu(a,pr){D.s.students=a;D.s.stprice=pr||D.s.stprice||{};DB.list.forEach(v=>{v.s.students=a.slice();v.s.stprice=Object.assign({},D.s.stprice)});save();render()}
+function stuAdd(){const el=$('#st_new'),pe=$('#st_price'),ns=String(el.value||'').split(/[,;\n]/).map(x=>x.trim()).filter(Boolean),cur=stuAll(),pv=String(pe&&pe.value||'').trim(),p=pv===''?0:num(pv);
+  if(!ns.length)return toast('Saisissez au moins un nom',1);if(isNaN(p)||p<0)return toast('Prix invalide',1);
+  const uniq=ns.filter((n,i)=>ns.findIndex(m=>norm(m)==norm(n))==i),add=uniq.filter(n=>!cur.some(c=>norm(c)==norm(n))),upd=p>0?uniq.map(n=>cur.find(c=>norm(c)==norm(n))).filter(Boolean):[];
+  if(!add.length&&!upd.length)return toast('Ces élèves sont déjà dans la liste',1);
+  const pr=Object.assign({},D.s.stprice||{});if(p>0){add.forEach(n=>pr[n]=p);upd.forEach(n=>pr[n]=p)}
+  setStu([...cur,...add],pr);toast((add.length?add.length+' élève'+(add.length>1?'s ajoutés':' ajouté'):'')+(add.length&&upd.length?' · ':'')+(upd.length?'prix mis à jour pour '+upd.length+' élève'+(upd.length>1?'s':''):''))}
+function stuPriceSet(i,v){const n=stuAll()[i],t=String(v).trim(),p=t===''?0:num(t);if(isNaN(p)||p<0){toast('Prix invalide',1);return render()}
+  const pr=Object.assign({},D.s.stprice||{});if(p>0)pr[n]=p;else delete pr[n];setStu(stuAll().slice(),pr);toast(p>0?'Prix de « '+n+' » : '+nf.format(p)+' '+D.s.cur:'Prix retiré pour « '+n+' »')}
 function stuRename(i){const old=stuAll()[i],n=(prompt('Nouveau nom pour « '+old+' » :',old)||'').trim();if(!n||n==old)return;
   if(stuAll().some((c,j)=>j!=i&&norm(c)==norm(n)))return toast('Ce nom existe déjà',1);
   const k=DB.list.reduce((s,v)=>s+v.rev.filter(r=>r.desc==old).length,0);
   if(k&&confirm('Renommer aussi les '+k+' recette'+(k>1?'s':'')+' déjà enregistrée'+(k>1?'s':'')+' au nom de « '+old+' » ?'))DB.list.forEach(v=>v.rev.forEach(r=>{if(r.desc==old)r.desc=n}));
-  const a=stuAll().slice();a[i]=n;setStu(a);toast('Élève renommé')}
+  const a=stuAll().slice(),pr=Object.assign({},D.s.stprice||{});a[i]=n;if(pr[old]!=null){pr[n]=pr[old];delete pr[old]}setStu(a,pr);toast('Élève renommé')}
 function stuDel(i){const n=stuAll()[i];if(!confirm('Retirer « '+n+' » de la liste ?\nLes recettes déjà enregistrées ne sont pas modifiées.'))return;
-  const a=stuAll().slice();a.splice(i,1);setStu(a);toast('Élève retiré de la liste',0,{l:'Annuler',f:()=>{const b=stuAll().slice();b.splice(Math.min(i,b.length),0,n);setStu(b)}})}
+  const a=stuAll().slice(),pr=Object.assign({},D.s.stprice||{}),pn=pr[n];a.splice(i,1);delete pr[n];setStu(a,pr);toast('Élève retiré de la liste',0,{l:'Annuler',f:()=>{const b=stuAll().slice(),q=Object.assign({},D.s.stprice||{});b.splice(Math.min(i,b.length),0,n);if(pn!=null)q[n]=pn;setStu(b,q)}})}
 /* description d'une recette dans la saisie du jour : liste d'élèves pour les catégories « cours », champ libre sinon (ou via « Autre ») */
 function descCtl(k,i,r){const st=stuAll(),cat=r.cat||D.s.cr[0],plain=`<input class="form-control" placeholder="Description" value="${esc(r.desc)}" oninput="X.${k}[${i}].desc=this.value">`;
   if(k!='rl'||!isCours(cat))return plain;
   if(!st.length)return plain+'<div class="form-text">Ajoutez vos élèves dans l\'onglet « Élèves » pour les choisir dans une liste.</div>';
   if(r.free||(r.desc&&!st.includes(r.desc)))return`<div class="input-group"><input class="form-control" placeholder="Nom ou description (saisie libre)" value="${esc(r.desc)}" oninput="X.rl[${i}].desc=this.value;X.rl[${i}].free=true"><button class="btn btn-light" type="button" title="Choisir dans la liste" aria-label="Choisir dans la liste" onclick="X.rl[${i}].free=false;X.rl[${i}].desc='';render()"><i class="fa-solid fa-list"></i></button></div>`;
-  return`<select class="form-select" onchange="stuPick(${i},this.value)"><option value="">— Choisir un élève —</option>${st.map(n=>`<option ${n==r.desc?'selected':''}>${esc(n)}</option>`).join('')}<option value="__free">✎ Autre (saisie libre)…</option></select>`}
-function stuPick(i,v){const r=X.rl[i];if(v=='__free'){r.free=true;r.desc='';render()}else{r.desc=v;r.free=false}}
+  return`<select class="form-select" onchange="stuPick(${i},this.value)"><option value="">— Choisir un élève —</option>${st.map(n=>`<option value="${esc(n)}" ${n==r.desc?'selected':''}>${stuLbl(n)}</option>`).join('')}<option value="__free">✎ Autre (saisie libre)…</option></select>`}
+function stuPick(i,v){const r=X.rl[i];if(v=='__free'){r.free=true;r.desc='';if(r.amtAuto){r.amt='';r.amtAuto=false}render();return}
+  r.desc=v;r.free=false;const p=stuPrice(v);                                  /* montant = prix de l'élève, sauf si un montant a été saisi à la main */
+  if(p>0&&(String(r.amt).trim()===''||r.amtAuto)){r.amt=String(p);r.amtAuto=true;render()}else if(!v&&r.amtAuto){r.amt='';r.amtAuto=false;render()}}
 /* même principe dans le formulaire des recettes (historique) */
 function stuField(rec){const st=stuAll(),v=rec&&rec.desc||'',cours=isCours(rec?rec.cat:D.s.cr[0]),list=st.length&&cours&&(!v||st.includes(v));
   return`<div class="col-md-3 col-6"><label class="form-label small">Description / élève</label>
-  <select class="form-select ${list?'':'d-none'}" id="f_stsel" onchange="stuSel(this.value)"><option value="">— Choisir un élève —</option>${st.map(n=>`<option ${n==v?'selected':''}>${esc(n)}</option>`).join('')}<option value="__free">✎ Autre (saisie libre)…</option></select>
+  <select class="form-select ${list?'':'d-none'}" id="f_stsel" onchange="stuSel(this.value)"><option value="">— Choisir un élève —</option>${st.map(n=>`<option value="${esc(n)}" ${n==v?'selected':''}>${stuLbl(n)}</option>`).join('')}<option value="__free">✎ Autre (saisie libre)…</option></select>
   <input class="form-control ${list?'d-none':''}" id="f_desc" placeholder="Nom ou description" value="${esc(v)}">
   <a href="#" class="small ${st.length&&cours&&!list?'':'d-none'}" id="f_stback" onclick="stuBack();return false">↩ choisir dans la liste</a></div>`}
 const cl=(e,c,on)=>e&&e.classList[on?'add':'remove'](c);
-function stuSel(v){const t=$('#f_desc');if(v=='__free'){cl($('#f_stsel'),'d-none',1);cl(t,'d-none',0);cl($('#f_stback'),'d-none',0);t.value='';t.focus()}else t.value=v}
+function stuSel(v){const t=$('#f_desc');if(v=='__free'){cl($('#f_stsel'),'d-none',1);cl(t,'d-none',0);cl($('#f_stback'),'d-none',0);t.value='';t.focus()}else{t.value=v;const p=stuPrice(v),a=$('#f_amt');if(p>0&&a&&(String(a.value).trim()===''||a.dataset.auto==='1')){a.value=p;a.dataset.auto='1'}}}
 function stuBack(){cl($('#f_stsel'),'d-none',0);cl($('#f_desc'),'d-none',1);cl($('#f_stback'),'d-none',1);$('#f_stsel').value='';$('#f_desc').value=''}
 function stuCat(){const st=stuAll(),c=$('#f_cat'),s=$('#f_stsel'),t=$('#f_desc');if(!c||!s||!t)return;const cours=isCours(c.value),list=cours&&st.length&&(!t.value||st.includes(t.value));
   cl(s,'d-none',!list);cl(t,'d-none',!!list);cl($('#f_stback'),'d-none',!(cours&&st.length&&!list));if(list)s.value=st.includes(t.value)?t.value:''}
 VW.stu=()=>{const r=SR(),st=stuAll(),rv=DB.list.flatMap(v=>v.rev).filter(x=>isCours(x.cat)&&inR(x.date,r)),
   rows=st.map((n,i)=>{const L=rv.filter(x=>x.desc==n);return{n,i,c:L.length,t:L.reduce((s,x)=>s+x.amt,0),last:L.length?srt(L)[0].date:''}}),
   lib=rv.filter(x=>!st.includes(x.desc)),tot=rows.reduce((s,x)=>s+x.t,0)+lib.reduce((s,x)=>s+x.amt,0);
-  return`<div class="card p-3 mb-3"><b class="mb-2"><i class="fa-solid fa-user-plus"></i> Ajouter des élèves</b><div class="row g-2 align-items-end">${inp('st_new','Nom(s) (séparés par une virgule ou un retour à la ligne)','','text','col-md-6 col-12')}<div class="col-md-3 col-6"><button class="btn btn-acc" onclick="stuAdd()"><i class="fa-solid fa-plus"></i> Ajouter</button></div></div>
-  <div class="small text-muted mt-2">Dans « Saisie du jour » et « Recettes », quand la catégorie contient « cours », la description devient une <b>liste déroulante</b> de ces élèves, avec l'option <b>« Autre (saisie libre) »</b> pour un nom absent de la liste.</div></div>
+  return`<div class="card p-3 mb-3"><b class="mb-2"><i class="fa-solid fa-user-plus"></i> Ajouter des élèves</b><div class="row g-2 align-items-end">${inp('st_new','Nom(s) (séparés par une virgule ou un retour à la ligne)','','text','col-md-5 col-12')}${inp('st_price','Prix de la séance ('+D.s.cur+', facultatif)','','number','col-md-3 col-6')}<div class="col-md-3 col-6"><button class="btn btn-acc" onclick="stuAdd()"><i class="fa-solid fa-plus"></i> Ajouter</button></div></div>
+  <div class="small text-muted mt-2">Dans « Saisie du jour » et « Recettes », quand la catégorie contient « cours », la description devient une <b>liste déroulante</b> de ces élèves, avec l'option <b>« Autre (saisie libre) »</b> pour un nom absent de la liste. Si l'élève a un <b>prix de séance</b>, le <b>montant se remplit automatiquement</b> (vous pouvez le modifier ensuite).</div></div>
   <div class="row g-2 mb-2">${ssel()}</div>
-  <div class="card mb-3"><div class="table-responsive"><table class="table table-cards mb-0"><thead><tr><th>Élève</th><th class="num">Séances</th><th class="num">Total encaissé</th><th>Dernière séance</th><th></th></tr></thead><tbody>
-  ${rows.length?rows.map(x=>`<tr><td><b>${esc(x.n)}</b></td><td class="num">${x.c}</td><td class="num">${fm(x.t)}</td><td>${x.last?fd(x.last):'—'}</td><td class="num"><button class="btn btn-sm btn-light" onclick="stuRename(${x.i})" aria-label="Renommer ${esc(x.n)}"><i class="fa-solid fa-pen"></i></button> <button class="btn btn-sm btn-light text-danger" onclick="stuDel(${x.i})" aria-label="Retirer ${esc(x.n)}"><i class="fa-solid fa-trash"></i></button></td></tr>`).join(''):'<tr><td colspan="5" class="text-muted">Aucun élève pour le moment.</td></tr>'}
-  ${lib.length?`<tr><td><i>Autres (saisie libre)</i></td><td class="num">${lib.length}</td><td class="num">${fm(lib.reduce((s,x)=>s+x.amt,0))}</td><td>${fd(srt(lib)[0].date)}</td><td></td></tr>`:''}
-  </tbody><tfoot><tr class="fw-bold"><td>Total des cours (${esc(slabel(sy()))})</td><td class="num">${rv.length}</td><td class="num">${fm(tot)}</td><td></td><td></td></tr></tfoot></table></div></div>`};
+  <div class="card mb-3"><div class="table-responsive"><table class="table table-cards mb-0"><thead><tr><th>Élève</th><th class="num">Prix / séance</th><th class="num">Séances</th><th class="num">Total encaissé</th><th>Dernière séance</th><th></th></tr></thead><tbody>
+  ${rows.length?rows.map(x=>`<tr><td><b>${esc(x.n)}</b></td><td class="num"><input type="number" step="any" min="0" inputmode="decimal" class="form-control form-control-sm d-inline-block" style="width:6.5rem" placeholder="—" value="${stuPrice(x.n)||''}" onchange="stuPriceSet(${x.i},this.value)" aria-label="Prix de la séance de ${esc(x.n)}"></td><td class="num">${x.c}</td><td class="num">${fm(x.t)}</td><td>${x.last?fd(x.last):'—'}</td><td class="num"><button class="btn btn-sm btn-light" onclick="stuRename(${x.i})" aria-label="Renommer ${esc(x.n)}"><i class="fa-solid fa-pen"></i></button> <button class="btn btn-sm btn-light text-danger" onclick="stuDel(${x.i})" aria-label="Retirer ${esc(x.n)}"><i class="fa-solid fa-trash"></i></button></td></tr>`).join(''):'<tr><td colspan="6" class="text-muted">Aucun élève pour le moment.</td></tr>'}
+  ${lib.length?`<tr><td><i>Autres (saisie libre)</i></td><td></td><td class="num">${lib.length}</td><td class="num">${fm(lib.reduce((s,x)=>s+x.amt,0))}</td><td>${fd(srt(lib)[0].date)}</td><td></td></tr>`:''}
+  </tbody><tfoot><tr class="fw-bold"><td>Total des cours (${esc(slabel(sy()))})</td><td></td><td class="num">${rv.length}</td><td class="num">${fm(tot)}</td><td></td><td></td></tr></tfoot></table></div></div>`};
 
 /* ===== Tableau de bord & statistiques ===== */
 VW.dash=()=>{const r=range(),t=T(r),ms=monthly(),L=ms.map(x=>x.name.slice(0,4)),fs=fstat(),o=oilStat();
@@ -415,7 +420,7 @@ VW.rep=()=>{const b=(f,l,i)=>`<button class="btn btn-outline-dark btn-sm me-1 mb
   <hr class="my-3"><b><i class="fa-brands fa-whatsapp"></i> Partager sur WhatsApp</b><p class="small text-muted mt-1">Sur téléphone, le menu de partage s'ouvre avec le PDF joint : choisissez WhatsApp. Sinon le PDF est téléchargé et WhatsApp s'ouvre avec le résumé : joignez simplement le fichier.</p>${b("pdfShare('mois')",'PDF mensuel','share-nodes')}${b("pdfShare('saison')",'PDF saisonnier','share-nodes')}${b("waText('mois')",'Résumé mensuel (texte)','comment')}${b("waText('saison')",'Résumé saisonnier (texte)','comment')}</div></div></div>`};
 
 /* ===== Sauvegarde locale JSON ===== */
-const APP_VER='2026.11.25';
+const APP_VER='2026.11.28';
 /* Un seul véhicule : format v2, lisible par TOUTES les versions de l'app. Plusieurs véhicules : format v3 (versions récentes uniquement). */
 const snapshot=()=>{const vs=DB.list.map(v=>{const d=JSON.parse(JSON.stringify(v));delete d.s.gh;return d}),b={app:'motor-manager-pro',exportedAt:new Date().toISOString(),appVersion:APP_VER};return vs.length==1?{...b,version:2,data:vs[0]}:{...b,version:3,data:{act:DB.act,vehicles:vs}}};
 const hash=o=>{const s=JSON.stringify(o);let h=5381;for(let i=0;i<s.length;i++)h=(h*33^s.charCodeAt(i))>>>0;return h+':'+s.length};
@@ -428,7 +433,7 @@ function restore(o,src,fromGh){if(!validB(o))return toast(badB(o),1);const vs=o.
   DB={v:3,act,list,gh:DB.gh};D=list.find(v=>v.id==act);linkGh();SY=null;Object.keys(E).forEach(k=>E[k]=null);save(true);if(fromGh){M.hash=hash(snapshot().data);M.dirty=false}else{M.dirty=true}saveM();render();toast('Données restaurées : statistiques recalculées')}
 function jsonOut(){M.local=new Date().toISOString();saveM();const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(snapshot(),null,1)],{type:'application/json'}));a.download='motor-manager-backup-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);if(V=='bak')render()}
 function jsonIn(i){const f=i.files[0];if(!f)return;f.text().then(t=>{try{restore(JSON.parse(t),f.name)}catch(e){toast('Fichier JSON illisible',1)}});i.value=''}
-function resetAll(){if(prompt(''+(D.s.gh.sync?'La synchronisation est ACTIVE : les données seront aussi effacées sur vos autres appareils.\n\n':'')+'Cette action efface TOUTES les données locales (tous les véhicules). Tapez SUPPRIMER pour confirmer.')!=='SUPPRIMER')return;const d=def();d.id=uid();DB={v:3,act:d.id,list:[d],gh:DB.gh};D=d;linkGh();SY=null;save();render();toast('Données réinitialisées')}
+function resetAll(){if(prompt('Cette action efface TOUTES les données locales (tous les véhicules). Tapez SUPPRIMER pour confirmer.')!=='SUPPRIMER')return;const d=def();d.id=uid();DB={v:3,act:d.id,list:[d],gh:DB.gh};D=d;linkGh();SY=null;save();render();toast('Données réinitialisées')}
 VW.bak=()=>{AF=()=>{storageInfo();offlineInfo()};const g=D.s.gh,t=tok(),fo=(v,l)=>`<option value="${v}" ${g.freq==v?'selected':''}>${l}</option>`;
   return`<div class="card p-3 mb-3"><b>Sauvegarde locale (JSON, tous les véhicules)</b><p class="small text-muted">Dernier export : ${M.local?new Date(M.local).toLocaleString('fr-FR'):'jamais'}. Le jeton GitHub n'est jamais inclus.<br>Version de l'application : <b>${APP_VER}</b> · format de sauvegarde ${DB.list.length>1?'v3 (plusieurs véhicules : les anciennes versions ne peuvent pas la lire)':'v2 (lisible par toutes les versions)'}.</p><div id="stinfo" class="small mb-1"></div><div id="offinfo" class="small mb-1"></div><button class="btn btn-outline-secondary btn-sm mb-2" onclick="prepOffline()"><i class="fa-solid fa-plane"></i> Préparer le mode hors ligne</button>
   <div><button class="btn btn-outline-dark btn-sm me-1 mb-1" onclick="jsonOut()"><i class="fa-solid fa-download"></i> Télécharger</button><label class="btn btn-outline-dark btn-sm me-1 mb-1"><i class="fa-solid fa-upload"></i> Restaurer un fichier<input type="file" accept=".json" hidden onchange="jsonIn(this)"></label><button class="btn btn-outline-secondary btn-sm me-1 mb-1" onclick="mmpRepair()" title="Vide le cache de l'application (pas vos données) et recharge la dernière version"><i class="fa-solid fa-arrows-rotate"></i> Mettre à jour l'application</button><button class="btn btn-outline-danger btn-sm mb-1" onclick="resetAll()"><i class="fa-solid fa-trash"></i> Réinitialiser</button></div></div>
@@ -441,7 +446,7 @@ VW.bak=()=>{AF=()=>{storageInfo();offlineInfo()};const g=D.s.gh,t=tok(),fo=(v,l)
   <div class="col-md-6"><label class="form-label small">Jeton d'accès personnel — actuel : <b>${t?'••••••••••••'+esc(t.slice(-4)):'aucun'}</b></label><input class="form-control" id="gh_tok" type="password" autocomplete="off" placeholder="Coller un jeton pour enregistrer ou remplacer"></div></div>
   <div class="mt-3"><button class="btn btn-outline-dark btn-sm me-1 mb-1" onclick="ghCfg(true)">Enregistrer la configuration</button><button class="btn btn-outline-dark btn-sm me-1 mb-1" onclick="ghTest()"><i class="fa-solid fa-plug"></i> Tester la connexion</button><button class="btn btn-acc btn-sm me-1 mb-1" onclick="ghCfg();ghPush(true)"><i class="fa-solid fa-cloud-arrow-up"></i> Sauvegarder maintenant</button><button class="btn btn-outline-dark btn-sm me-1 mb-1" onclick="ghList()"><i class="fa-solid fa-clock-rotate-left"></i> Voir les sauvegardes et restaurer</button><button class="btn btn-outline-danger btn-sm me-1 mb-1" onclick="ghCfg();ghPrune(true)"><i class="fa-solid fa-broom"></i> Supprimer les anciennes</button><button class="btn btn-outline-danger btn-sm mb-1" onclick="tokDel()">Supprimer le jeton</button></div>
   <div id="blist" class="mt-3"></div>
-  <div class="small text-muted mt-2">Pour révoquer le jeton côté GitHub : Settings › Developer settings › Personal access tokens. L'application reste utilisable sans GitHub ; les données restent d'abord dans ce navigateur.</div></div>${syncCard()}`};
+  <div class="small text-muted mt-2">Pour révoquer le jeton côté GitHub : Settings › Developer settings › Personal access tokens. L'application reste utilisable sans GitHub ; les données restent d'abord dans ce navigateur.</div></div>`};
 
 /* ===== Paramètres ===== */
 VW.set=()=>{const s=D.s,g=s.gh,t=tok(),op=v=>MN.map((n,i)=>`<option value="${i+1}" ${i+1==v?'selected':''}>${n}</option>`).join(''),ta=(id,l,a)=>`<div class="col-md-4"><label class="form-label small">${l} (une par ligne)</label><textarea class="form-control" id="${id}" rows="6">${esc(a.join('\n'))}</textarea></div>`,fo=(v,l)=>`<option value="${v}" ${g.freq==v?'selected':''}>${l}</option>`;
@@ -526,109 +531,6 @@ async function ghPrune(manual){const g=D.s.gh,days=+g.keep||0;
   catch(e){if(manual)toast(e.message,1)}}
 async function ghDelFile(n){const f=BL[n];if(!f)return;if(!confirm('Supprimer définitivement la sauvegarde du '+f.label+' ?\n\nCette action est irréversible.'))return;
   try{const d=await api(f.path,{m:'DELETE',b:{message:'Suppression de '+f.name,sha:f.sha,branch:D.s.gh.branch}});if(!d.ok&&d.status!=404)throw new Error(herr(d.status));toast('Sauvegarde supprimée');ghList()}catch(e){toast(e.message,1)}}
-
-
-/* ===== Synchronisation entre appareils (un seul fichier GitHub, fusion « à 3 voies ») =====
-   Fichier : <dossier>/sync/motor-manager-sync.json. Chaque appareil garde en local la dernière version synchronisée (« base »).
-   À chaque synchro : base / local / distant sont comparés enregistrement par enregistrement (par id) :
-   - modifié d'un seul côté → on prend la modification (ajout, changement ou suppression) ;
-   - modifié des deux côtés → la version de l'appareil qui synchronise l'emporte ;
-   - les listes de catégories / élèves sont fusionnées élément par élément.
-   Le résultat est appliqué en local puis renvoyé sur GitHub s'il diffère du fichier distant. */
-const SYNCK='mmp_syncbase',COLS=['km','exp','rev','fuel','oil','rem'];
-const stable=o=>o===undefined?'~':JSON.stringify(o,(k,v)=>v&&typeof v=='object'&&!Array.isArray(v)?Object.keys(v).sort().reduce((a,x)=>(a[x]=v[x],a),{}):v);
-const eq=(a,b)=>stable(a)===stable(b);
-const byId=(a,b)=>a.id<b.id?-1:a.id>b.id?1:0;
-const stripV=v=>{const d=JSON.parse(JSON.stringify(v));if(d.s)delete d.s.gh;return d};
-const canon=vs=>vs.map(v=>{const o={...v};COLS.forEach(k=>o[k]=(v[k]||[]).slice().sort(byId));return o}).sort(byId);
-const isPristine=()=>DB.list.every(v=>COLS.every(k=>!(v[k]||[]).length));
-const editing=()=>{const a=document.activeElement;return !!(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.closest&&a.closest('#main'))};
-
-function mRecs(b,l,r){const bm=new Map(b.map(x=>[x.id,x])),lm=new Map(l.map(x=>[x.id,x])),rm=new Map(r.map(x=>[x.id,x])),out=[];
-  l.forEach(lv=>{const bv=bm.get(lv.id),rv=rm.get(lv.id);
-    if(!rv){if(bv&&eq(lv,bv))return;out.push(lv);return}          /* supprimé ailleurs et inchangé ici → supprimé */
-    if(bv&&eq(lv,bv)){out.push(rv);return}                         /* inchangé ici → version distante */
-    out.push(lv)});                                                /* modifié ici (ou ajouté des deux côtés) → version locale */
-  r.forEach(rv=>{if(lm.has(rv.id))return;const bv=bm.get(rv.id);if(bv&&eq(rv,bv))return;out.push(rv)});   /* nouveau ailleurs (ou supprimé ici et inchangé là-bas → reste supprimé) */
-  return out}
-function m3(b,l,r){
-  if(eq(l,r))return l;
-  if(b!==undefined){if(eq(l,b))return r;if(eq(r,b))return l}
-  if(l===undefined)return r;if(r===undefined)return l;
-  const po=x=>x&&typeof x=='object'&&!Array.isArray(x);
-  if(po(l)&&po(r)){const o={};new Set([...Object.keys(l),...Object.keys(r)]).forEach(k=>{const v=m3(po(b)?b[k]:undefined,l[k],r[k]);if(v!==undefined)o[k]=v});return o}
-  if(Array.isArray(l)&&Array.isArray(r)&&[...l,...r].every(x=>x===null||typeof x!='object')){const bb=Array.isArray(b)?b:[];
-    const o=l.filter(x=>!(bb.includes(x)&&!r.includes(x)));r.forEach(x=>{if(!l.includes(x)&&!bb.includes(x))o.push(x)});return o}
-  return l}
-function mVeh(b,l,r){b=b||{};const o={...l};o.s=m3(b.s,l.s||{},r.s||{});COLS.forEach(k=>o[k]=mRecs(b[k]||[],l[k]||[],r[k]||[]));return o}
-function mAll(B,L,R){const bm=new Map(B.map(v=>[v.id,v])),lm=new Map(L.map(v=>[v.id,v])),rm=new Map(R.map(v=>[v.id,v])),out=[];
-  L.forEach(lv=>{const bv=bm.get(lv.id),rv=rm.get(lv.id);
-    if(!rv){if(bv&&eq(lv,bv))return;out.push(lv);return}
-    if(bv&&eq(lv,bv)){out.push(rv);return}
-    if(bv&&eq(rv,bv)){out.push(lv);return}
-    out.push(mVeh(bv,lv,rv))});
-  R.forEach(rv=>{if(lm.has(rv.id))return;const bv=bm.get(rv.id);if(bv&&eq(rv,bv))return;out.push(rv)});
-  return out}
-
-const syPath=g=>bdir(g)+'sync/motor-manager-sync.json';
-let syncing=false,syAgain=false;
-function syStatus(){const s={ok:['success','Synchronisé'],pending:['warning','Synchronisation…'],fail:['danger','Échec']}[M.sy]||['secondary','Pas encore synchronisé'];
-  return`<div class="small"><span class="badge text-bg-${s[0]} me-2">${s[1]}</span>Dernière synchronisation : <b>${M.syLast?new Date(M.syLast).toLocaleString('fr-FR'):'jamais'}</b>${M.syErr?`<br><span class="text-danger">Dernière erreur : ${esc(M.syErr)}</span>`:''}</div>`}
-function syIcon(){const b=$('#syb');if(!b)return;const g=D.s.gh;b.hidden=!(g.sync&&tok());
-  const c={ok:['text-success','Synchronisé'],pending:['text-warning','Synchronisation…'],fail:['text-danger','Échec de la synchronisation']}[M.sy]||['text-secondary','Pas encore synchronisé'];
-  b.innerHTML='<i class="fa-solid fa-arrows-rotate '+c[0]+(M.sy=='pending'?' fa-spin':'')+'"></i>';
-  b.title=c[1]+(M.syLast?' · dernière : '+new Date(M.syLast).toLocaleString('fr-FR'):'')+(M.sy=='fail'&&M.syErr?' · '+M.syErr:'')+' (appuyer pour synchroniser)'}
-function syStat(s,e){M.sy=s;if(e!==undefined)M.syErr=e;saveM();const el=$('#syst');if(el)el.innerHTML=syStatus();syIcon()}
-function applySync(mj){const list=JSON.parse(mj).map(v=>{const d=merge(def(),v);d.id=v.id;return d});if(!list.length)throw new Error('Synchronisation annulée : le résultat ne contient aucun véhicule');
-  const ed=editing(),act=list.some(v=>v.id==DB.act)?DB.act:list[0].id;
-  DB={v:3,act,list,gh:DB.gh};D=list.find(v=>v.id==act);linkGh();SY=null;
-  if(!ed){Object.keys(E).forEach(k=>E[k]=null);Object.keys(F).forEach(k=>delete F[k])}
-  localStorage.setItem(KEY,JSON.stringify(DB));M.dirty=true;saveM();
-  if(!ed)render()}                                              /* en cours de saisie : on ne touche pas à l'écran, les nouvelles données s'affichent à la page suivante */
-async function ghSync(manual){
-  if(syncing){syAgain=true;return}
-  const g=D.s.gh;if(!tok()||!g.owner||!g.repo){if(manual)toast('Configuration GitHub incomplète (propriétaire, dépôt ou jeton)',1);return}
-  syncing=true;syStat('pending');
-  try{const path=syPath(g),q='?ref='+encodeURIComponent(g.branch);let base=null,changed=false;
-    try{base=JSON.parse(localStorage.getItem(SYNCK))}catch(e){}
-    if(base&&!Array.isArray(base.vehicles))base=null;
-    for(let i=0;i<3;i++){
-      let sha,remote=null;const r=await api(path,{q});
-      if(r.ok){const j=await r.json();sha=j.sha;let txt;
-        if(j.content&&j.encoding=='base64')txt=new TextDecoder().decode(Uint8Array.from(atob(j.content.replace(/\s/g,'')),c=>c.charCodeAt(0)));
-        else{const rr=await api(path,{q,raw:1});if(!rr.ok)throw new Error(herr(rr.status));txt=await rr.text()}
-        let o;try{o=JSON.parse(txt)}catch(e){throw new Error('Fichier de synchronisation illisible')}
-        if(!validB(o))throw new Error(badB(o));remote=(o.version>=3?o.data.vehicles:[o.data]).map(stripV)}
-      else if(r.status!=404)throw new Error(herr(r.status));
-      const local=DB.list.map(stripV);let merged;
-      if(!remote)merged=local;
-      else if(!base&&isPristine())merged=remote;                                   /* appareil vide : on récupère simplement les données */
-      else{
-        if(!base&&!manual)throw new Error('Première synchronisation : appuyez sur « Synchroniser maintenant » (onglet Sauvegarde)');
-        if(!base&&i==0&&!confirm('Première synchronisation de cet appareil.\n\nLes données de cet appareil et celles de GitHub vont être FUSIONNÉES (rien n\'est effacé). Si les deux appareils ont chacun créé leur propre véhicule, vous aurez deux véhicules : supprimez simplement celui en trop.\n\nContinuer ?')){syStat('none','');return}
-        merged=mAll(base?base.vehicles:[],local,remote)}
-      const mj=JSON.stringify(merged);                                              /* instantané figé avant toute attente réseau */
-      if(!eq(canon(merged),canon(local))){applySync(mj);changed=true}
-      if(!remote||!eq(canon(merged),canon(remote))){
-        const body={message:'Synchronisation Motor Manager Pro',content:b64('{"app":"motor-manager-pro","kind":"sync","version":3,"exportedAt":"'+new Date().toISOString()+'","appVersion":"'+APP_VER+'","data":{"vehicles":'+mj+'}}'),branch:g.branch};
-        if(sha)body.sha=sha;
-        const p=await api(path,{m:'PUT',b:body});
-        if(!p.ok){if((p.status==409||p.status==422)&&i<2){base={vehicles:JSON.parse(mj)};continue}throw new Error(herr(p.status))}}
-      localStorage.setItem(SYNCK,'{"vehicles":'+mj+'}');M.syLast=new Date().toISOString();syStat('ok','');
-      if(manual)toast(changed?'Synchronisé : données mises à jour depuis GitHub':'Synchronisé : tout est à jour');
-      else if(changed)toast('Données mises à jour depuis un autre appareil');
-      if(V=='bak'&&!editing())render();
-      break}}
-  catch(e){syStat('fail',e.message);if(manual)toast(e.message,1)}
-  syncing=false;if(syAgain){syAgain=false;setTimeout(autoSync,1500)}}
-function autoSync(){const g=D.s.gh;if(!g.sync||!tok()||!g.owner||!g.repo||!navigator.onLine||document.visibilityState=='hidden')return;if(syncing){syAgain=true;return}ghSync(false)}
-function syncSoon(){if(!D.s.gh.sync)return;clearTimeout(syT);syT=setTimeout(autoSync,5000)}
-function syncToggle(on){D.s.gh.sync=!!on;localStorage.setItem(KEY,JSON.stringify(DB));syIcon();if(on){ghCfg();ghSync(true)}else toast('Synchronisation automatique désactivée')}
-const syncCard=()=>{const g=D.s.gh;return`<div class="card p-3 mb-3"><b><i class="fa-solid fa-arrows-rotate"></i> Synchronisation entre appareils</b>
-  <div class="alert alert-info small my-2">Tous vos téléphones partagent <b>un seul fichier</b> dans le dépôt GitHub configuré ci-dessus (<code>${esc(bdir(g))}sync/motor-manager-sync.json</code>). À chaque synchronisation, l'appareil <b>fusionne</b> ses changements avec ceux des autres (ajouts, modifications, suppressions) : rien n'est remplacé en bloc. Sur un appareil vide, la première synchronisation récupère simplement les données. Configurez <b>le même dépôt, la même branche, le même dossier et un jeton</b> sur chaque appareil. Si deux appareils modifient le <b>même</b> enregistrement en même temps, celui qui synchronise en dernier l'emporte.</div>
-  <div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" id="gh_sync" ${g.sync?'checked':''} onchange="syncToggle(this.checked)"><label class="form-check-label" for="gh_sync">Synchronisation automatique (à l'ouverture, après chaque modification, puis toutes les 90 s)</label></div>
-  <div id="syst" class="my-2">${syStatus()}</div>
-  <button class="btn btn-acc btn-sm" onclick="ghCfg();ghSync(true)"><i class="fa-solid fa-arrows-rotate"></i> Synchroniser maintenant</button></div>`};
 
 /* ===== Stockage protégé (le navigateur n'efface pas les données automatiquement) ===== */
 async function storageInfo(){const e=$('#stinfo');if(!e)return;let p=null,u=null;
@@ -741,8 +643,8 @@ VW.ins=()=>{const pl=plat(),sec=location.protocol=='https:'||location.hostname==
 
 /* ===== Démarrage (mode hors ligne via service worker, sur http/https) ===== */
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(()=>{});
-setInterval(periodic,6e5);setTimeout(periodic,5000);setInterval(autoSync,9e4);setTimeout(autoSync,2500);setTimeout(checkUpdate,8000);setInterval(checkUpdate,18e5);setTimeout(askPrecache,3000);
-if(typeof addEventListener=='function')addEventListener('online',()=>{periodic();autoSync();askPrecache()});
-if(typeof document!='undefined'&&document.addEventListener)document.addEventListener('visibilitychange',()=>{if(document.visibilityState=='visible'){periodic();autoSync();checkUpdate()}});
+setInterval(periodic,6e5);setTimeout(periodic,5000);setTimeout(checkUpdate,8000);setInterval(checkUpdate,18e5);setTimeout(askPrecache,3000);
+if(typeof addEventListener=='function')addEventListener('online',()=>{periodic();askPrecache()});
+if(typeof document!='undefined'&&document.addEventListener)document.addEventListener('visibilitychange',()=>{if(document.visibilityState=='visible'){periodic();checkUpdate()}});
 if('serviceWorker' in navigator&&navigator.serviceWorker.addEventListener){const had=!!navigator.serviceWorker.controller;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had)showUpd()})}
-syIcon();render();
+render();
