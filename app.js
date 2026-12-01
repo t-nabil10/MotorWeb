@@ -153,7 +153,7 @@ const NAV=[['sai','Saisie du jour','pen-to-square'],['dash','Tableau de bord','g
 function go(v){V=v;$('#side').classList.remove('open');render();scrollTo(0,0)}
 function render(){Object.values(CH).forEach(c=>c.destroy());for(const k in CH)delete CH[k];
   $('#nav').innerHTML=NAV.map(n=>`<a class="${n[0]==V?'on':''}" onclick="go('${n[0]}')"><i class="fa-solid fa-${n[2]}"></i>${n[1]}</a>`).join('')+(typeof DIP!='undefined'&&DIP&&!standalone()?'<a onclick="doInstall()" style="background:rgba(233,162,59,.18);color:#e9a23b"><i class="fa-solid fa-download"></i>Installer l\'application</a>':'');
-  $('#vsel').innerHTML=vopts();$('#bnav').innerHTML=bnav();$('#ttl').textContent=NAV.find(n=>n[0]==V)[1];AF=null;$('#main').innerHTML=VW[V]();cardLabels();AF&&AF()}
+  $('#vsel').innerHTML=vopts();syncIcon();$('#bnav').innerHTML=bnav();$('#ttl').textContent=NAV.find(n=>n[0]==V)[1];AF=null;$('#main').innerHTML=VW[V]();cardLabels();AF&&AF()}
 
 /* ===== Saisie quotidienne ===== */
 const X={date:today(),odo:null,xl:[{cat:'',desc:'',amt:''}],rl:[{cat:'',desc:'',amt:''}]};
@@ -420,7 +420,7 @@ VW.rep=()=>{const b=(f,l,i)=>`<button class="btn btn-outline-dark btn-sm me-1 mb
   <hr class="my-3"><b><i class="fa-brands fa-whatsapp"></i> Partager sur WhatsApp</b><p class="small text-muted mt-1">Sur téléphone, le menu de partage s'ouvre avec le PDF joint : choisissez WhatsApp. Sinon le PDF est téléchargé et WhatsApp s'ouvre avec le résumé : joignez simplement le fichier.</p>${b("pdfShare('mois')",'PDF mensuel','share-nodes')}${b("pdfShare('saison')",'PDF saisonnier','share-nodes')}${b("waText('mois')",'Résumé mensuel (texte)','comment')}${b("waText('saison')",'Résumé saisonnier (texte)','comment')}</div></div></div>`};
 
 /* ===== Sauvegarde locale JSON ===== */
-const APP_VER='2026.11.28';
+const APP_VER='2026.12.01';
 /* Un seul véhicule : format v2, lisible par TOUTES les versions de l'app. Plusieurs véhicules : format v3 (versions récentes uniquement). */
 const snapshot=()=>{const vs=DB.list.map(v=>{const d=JSON.parse(JSON.stringify(v));delete d.s.gh;return d}),b={app:'motor-manager-pro',exportedAt:new Date().toISOString(),appVersion:APP_VER};return vs.length==1?{...b,version:2,data:vs[0]}:{...b,version:3,data:{act:DB.act,vehicles:vs}}};
 const hash=o=>{const s=JSON.stringify(o);let h=5381;for(let i=0;i<s.length;i++)h=(h*33^s.charCodeAt(i))>>>0;return h+':'+s.length};
@@ -474,14 +474,24 @@ async function api(path,o={}){const g=D.s.gh,t=tok();if(!g.owner||!g.repo||!t)th
   try{return await fetch(base+(o.q||''),{method:o.m||'GET',headers:{Authorization:'Bearer '+t,Accept:o.raw?'application/vnd.github.raw+json':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'},body:o.b?JSON.stringify(o.b):undefined,cache:'no-store'})}catch(e){throw new Error('Réseau indisponible : GitHub injoignable')}}
 const stInfo=()=>{if(M.dirty&&M.st=='ok')return['warning','Sauvegarde en attente'];return{none:['secondary','Non connecté'],connected:['info','Connecté'],pending:['warning','Sauvegarde en cours…'],ok:['success','Sauvegarde réussie'],fail:['danger','Sauvegarde échouée']}[M.st]||['secondary','—']};
 function ghStatus(){const g=D.s.gh,s=stInfo();return`<div class="small"><span class="badge text-bg-${s[0]} me-2">${s[1]}</span>Dépôt : <b>${esc(g.owner&&g.repo?g.owner+'/'+g.repo:'—')}</b> · Dossier : <b>${esc(bdir(g))}</b> · Taille : <b>${M.size?(M.size/1024).toFixed(1)+' Ko':'—'}</b><br>Dernière sauvegarde réussie : <b>${M.last?new Date(M.last).toLocaleString('fr-FR'):'jamais'}</b>${M.err?`<br><span class="text-danger">Dernière erreur : ${esc(M.err)}</span>`:''}</div>`}
-function stat(s,e){M.st=s;if(e!==undefined)M.err=e;saveM();const el=$('#ghst');if(el)el.innerHTML=ghStatus()}
+function stat(s,e){M.st=s;if(e!==undefined)M.err=e;saveM();const el=$('#ghst');if(el)el.innerHTML=ghStatus();syncIcon()}
+/* icône d'état de la sauvegarde automatique, visible en permanence dans l'en-tête (PC, téléphone) */
+function syncState(){const g=D.s.gh;
+  if(!tok()||!g.owner||!g.repo)return{c:'secondary',i:'cloud',l:'Non configurée',t:'Sauvegarde GitHub non configurée : cliquez pour la configurer'};
+  if(M.st=='pending')return{c:'primary',i:'arrows-rotate fa-spin',l:'En cours…',t:'Sauvegarde en cours…'};
+  if(M.st=='fail')return{c:'danger',i:'triangle-exclamation',l:'Échec',t:'Dernière sauvegarde en échec : '+(M.err||'erreur inconnue')+' (cliquez pour voir)'};
+  const auto=g.freq!='manual',fq=g.freq=='weekly'?'hebdomadaire':'quotidienne',d=M.last?new Date(M.last):null,
+    when=d?(dayOf(M.last)==today()?'aujourd\'hui à ':'le '+d.toLocaleDateString('fr-FR')+' à ')+d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}):'jamais';
+  if(!d||M.dirty)return{c:'warning',i:'cloud-arrow-up',l:'En attente',t:'Modifications pas encore sauvegardées (dernière sauvegarde : '+when+'). '+(auto?'Sauvegarde automatique '+fq+', à l\'ouverture de l\'application.':'Sauvegarde manuelle uniquement.')};
+  return{c:'success',i:'cloud-arrow-up',l:'Sauvegardé',t:'Dernière sauvegarde : '+when+(auto?' · automatique ('+fq+')':' · manuelle')}}
+function syncIcon(){const e=$('#syncico');if(!e)return;const s=syncState();e.className='btn btn-sm btn-light syncico text-'+s.c;e.title=s.t;e.setAttribute('aria-label','Sauvegarde : '+s.t);e.innerHTML='<i class="fa-solid fa-'+s.i+'"></i><span class="lbl">'+s.l+'</span>'}
 async function ghTest(){ghCfg();stat('pending');try{const r=await api('');if(!r.ok)throw new Error(herr(r.status));const j=await r.json();if(j.permissions&&j.permissions.push===false)throw new Error('Le jeton n\'a pas le droit d\'écriture sur ce dépôt');
   stat('connected','');toast(j.private?'Connexion réussie (dépôt privé)':'Connexion réussie, mais le dépôt est PUBLIC : vos données seraient visibles par tous',!j.private)}catch(e){stat('fail',e.message);toast(e.message,1)}}
 async function put(path,txt,msg){for(let i=0;i<2;i++){const g=D.s.gh;let sha;const r=await api(path,{q:'?ref='+encodeURIComponent(g.branch)});if(r.ok)sha=(await r.json()).sha;else if(r.status!=404)throw new Error(herr(r.status));
   const p=await api(path,{m:'PUT',b:{message:msg,content:b64(txt),branch:g.branch,sha}});if(p.ok)return;if((p.status==409||p.status==422)&&i==0)continue;throw new Error(herr(p.status))}}
 let busy=false,tm=null;
 function ghPush(manual){return ghBackup(manual)}
-function sched(){if(!tok())return;M.dirty=true}
+function sched(){if(!tok())return;M.dirty=true;syncIcon()}
 function periodic(){const g=D.s.gh;if(!tok()||!g.owner||!g.repo||busy)return;const f=g.freq=='manual'?'manual':g.freq=='weekly'?'weekly':'daily';
   if(f=='daily'&&(!M.last||M.dirty)&&dayOf(M.last)!=today())return ghBackup(false);
   if(f=='weekly'&&(!M.last||M.dirty)&&(!M.last||(Date.now()-new Date(M.last))/864e5>=7))return ghBackup(false)}
