@@ -626,9 +626,13 @@ async function suRest(method,query,body,prefer){
 async function suGet(){const a=await suRest('GET','?select=data,version&limit=1');return a[0]?{o:a[0].data,ver:a[0].version}:null}
 async function suVer(){const a=await suRest('GET','?select=version&limit=1');return a[0]?a[0].version:null}   /* quelques octets seulement : économise la bande passante */
 async function suPut(o,cur){   /* concurrence optimiste : n'écrit que si personne n'a écrit entre-temps (équivalent du « sha » GitHub) */
-  if(!cur){try{await suRest('POST','',{data:o});return{ver:1}}catch(e){if(e.status==409)return{conflict:true};throw e}}
+  if(!cur){try{await suRest('POST','',{data:o});return{ver:1}}catch(e){if(e.status!=409)throw e;
+    if(await suVer()==null)throw new Error('Supabase : une ligne existe déjà mais ce compte ne peut pas la lire (policy « select » manquante ?). Relancez supabase-motor.sql dans Supabase');
+    return{conflict:true}}}   /* vrai conflit : un autre appareil vient de créer la ligne */
   const a=await suRest('PATCH','?version=eq.'+cur.ver,{data:o,version:cur.ver+1,updated_at:new Date().toISOString()},'return=representation');
-  return a.length?{ver:cur.ver+1}:{conflict:true}}
+  if(a.length)return{ver:cur.ver+1};
+  if(await suVer()===cur.ver)throw new Error('Supabase : écriture refusée alors que la version n\'a pas changé (policy « update » manquante ?). Relancez supabase-motor.sql dans Supabase');
+  return{conflict:true}}   /* vrai conflit : la version a changé entre-temps */
 
 /* ===== Synchronisation : un même moteur de fusion, un « stockage distant » par service ===== */
 const SYKSB='mmp_syncbase_sb';   /* chaque service a SA base : un stockage en retard ne doit jamais faire croire qu'on a supprimé des données */
