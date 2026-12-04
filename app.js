@@ -1,11 +1,6 @@
 'use strict';
 /* ===== MOTOR MANAGER PRO v2 — données & utilitaires ===== */
 const KEY='mmp_v3',K2='mmp_v2',KT='mmp_gh_token',KM='mmp_meta',MN=['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
-/* ===== Supabase : configuration (stockée à part, jamais dans les sauvegardes JSON) ===== */
-const SUK='mmp_sb',SUT='sync_motor';
-let SB=(()=>{try{return JSON.parse(localStorage.getItem(SUK))||{}}catch(e){return{}}})();
-const suSave=()=>{try{localStorage.setItem(SUK,JSON.stringify(SB))}catch(e){}};
-const suReady=()=>!!(SB.url&&SB.key&&SB.refresh);
 const def=()=>({v:2,s:{veh:'Mon véhicule',start:9,end:6,price:15.2,ivl:5000,warn:500,big:500,cur:'DH',rd:14,bud:{},remain:null,tank:null,l100ref:null,l100mode:'auto',ce:['Carburant','Parking','Entretien','Vidange','Assurance','Autres'],cr:['Cours','Parking','Autres'],students:[],stprice:{},gh:{owner:'',repo:'',branch:'main',path:'backups/motor-manager-backup.json',dir:'backups/',freq:'daily',keep:0,snap:false,sync:false}},km:[],exp:[],rev:[],fuel:[],oil:[],rem:[]});
 function merge(d,x){const gh=Object.assign(def().s.gh,x.s&&x.s.gh);Object.assign(d.s,x.s);d.s.gh=gh;['km','exp','rev','fuel','oil','rem'].forEach(k=>d[k]=Array.isArray(x[k])?x[k].map(cleanRec):[]);return d}
 function load1(){try{let x=JSON.parse(localStorage.getItem(K2));if(!x){const o=JSON.parse(localStorage.getItem('mmp_v1'));if(o&&o.s){const sd={};o.km.forEach(r=>{if(!sd[r.date]||r.odo>sd[r.date].odo)sd[r.date]=r});x={s:{veh:o.s.veh,start:o.s.start,end:o.s.end,price:o.s.price,cur:o.s.cur,ce:o.s.ce,cr:o.s.cr},km:Object.values(sd).map(r=>({id:r.id,date:r.date,odo:r.odo})),exp:o.exp,rev:o.rev,fuel:o.fuel.map(f=>({...f,full:true})),oil:[]}}}if(x&&x.s)return merge(def(),x)}catch(e){}return def()}
@@ -107,7 +102,7 @@ const kp=(l,v,c='')=>`<div class="col-lg-3 col-6"><div class="card kpi ${c}"><sp
 const sgn=v=>v>0?'success':v<0?'danger':'';
 const inp=(id,l,v,t='text',c='col-md-3 col-6',x='')=>`<div class="${c}"><label class="form-label small">${cu(l)}</label><input class="form-control" id="${id}" type="${t}" ${t=='number'?'step="any" inputmode="decimal"':''} value="${esc(v)}" ${x}></div>`;
 const ssel=()=>`<div class="col-md-3 col-6"><label class="form-label small">Saison</label><select class="form-select" onchange="SY=+this.value;render()">${seasons().map(y=>`<option value="${y}" ${y==sy()?'selected':''}>${slabel(y)}</option>`).join('')}</select></div>`;
-function bnrBak(){if(!D.s.rd||(tok()&&D.s.gh.owner&&D.s.gh.repo&&D.s.gh.freq!='manual')||(SB.sync&&suReady())||!(D.km.length+D.exp.length+D.rev.length+D.fuel.length+D.oil.length))return'';const l=[M.local,M.last].filter(Boolean).sort().pop(),age=l?(Date.now()-new Date(l))/864e5:Infinity;
+function bnrBak(){if(!D.s.rd||(tok()&&D.s.gh.owner&&D.s.gh.repo&&D.s.gh.freq!='manual')||!(D.km.length+D.exp.length+D.rev.length+D.fuel.length+D.oil.length))return'';const l=[M.local,M.last].filter(Boolean).sort().pop(),age=l?(Date.now()-new Date(l))/864e5:Infinity;
   return age>=D.s.rd?`<div class="alert alert-warning py-2 small">Rappel : ${l?'dernière sauvegarde il y a '+Math.floor(age)+' jours':'aucune sauvegarde effectuée'}. <a href="#" onclick="go('bak');return false">Sauvegarder</a></div>`:''}
 
 /* ===== Entretien : échéances & alertes ===== */
@@ -430,7 +425,7 @@ VW.rep=()=>{const b=(f,l,i)=>`<button class="btn btn-outline-dark btn-sm me-1 mb
   <hr class="my-3"><b><i class="fa-brands fa-whatsapp"></i> Partager sur WhatsApp</b><p class="small text-muted mt-1">Sur téléphone, le menu de partage s'ouvre avec le PDF joint : choisissez WhatsApp. Sinon le PDF est téléchargé et WhatsApp s'ouvre avec le résumé : joignez simplement le fichier.</p>${b("pdfShare('mois')",'PDF mensuel','share-nodes')}${b("pdfShare('saison')",'PDF saisonnier','share-nodes')}${b("waText('mois')",'Résumé mensuel (texte)','comment')}${b("waText('saison')",'Résumé saisonnier (texte)','comment')}</div></div></div>`};
 
 /* ===== Sauvegarde locale JSON ===== */
-const APP_VER='2026.12.05';
+const APP_VER='2026.12.03';
 /* Un seul véhicule : format v2, lisible par TOUTES les versions de l'app. Plusieurs véhicules : format v3 (versions récentes uniquement). */
 const snapshot=()=>{const vs=DB.list.map(v=>{const d=JSON.parse(JSON.stringify(v));delete d.s.gh;return d}),b={app:'motor-manager-pro',exportedAt:new Date().toISOString(),appVersion:APP_VER};return vs.length==1?{...b,version:2,data:vs[0]}:{...b,version:3,data:{act:DB.act,vehicles:vs}}};
 const hash=o=>{const s=JSON.stringify(o);let h=5381;for(let i=0;i<s.length;i++)h=(h*33^s.charCodeAt(i))>>>0;return h+':'+s.length};
@@ -443,7 +438,7 @@ function restore(o,src,fromGh){if(!validB(o))return toast(badB(o),1);const vs=o.
   DB={v:3,act,list,gh:DB.gh};D=list.find(v=>v.id==act);linkGh();SY=null;Object.keys(E).forEach(k=>E[k]=null);save(true);if(fromGh){M.hash=hash(snapshot().data);M.dirty=false}else{M.dirty=true}saveM();render();toast('Données restaurées : statistiques recalculées')}
 function jsonOut(){M.local=new Date().toISOString();saveM();const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(snapshot(),null,1)],{type:'application/json'}));a.download='motor-manager-backup-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);if(V=='bak')render()}
 function jsonIn(i){const f=i.files[0];if(!f)return;f.text().then(t=>{try{restore(JSON.parse(t),f.name)}catch(e){toast('Fichier JSON illisible',1)}});i.value=''}
-function resetAll(){if(prompt((D.s.gh.sync||SB.sync?'La synchronisation est ACTIVE : les données seront aussi effacées sur vos autres appareils.\n\n':'')+'Cette action efface TOUTES les données locales (tous les véhicules). Tapez SUPPRIMER pour confirmer.')!=='SUPPRIMER')return;const d=def();d.id=uid();DB={v:3,act:d.id,list:[d],gh:DB.gh};D=d;linkGh();SY=null;save();render();toast('Données réinitialisées')}
+function resetAll(){if(prompt((D.s.gh.sync?'La synchronisation est ACTIVE : les données seront aussi effacées sur vos autres appareils.\n\n':'')+'Cette action efface TOUTES les données locales (tous les véhicules). Tapez SUPPRIMER pour confirmer.')!=='SUPPRIMER')return;const d=def();d.id=uid();DB={v:3,act:d.id,list:[d],gh:DB.gh};D=d;linkGh();SY=null;save();render();toast('Données réinitialisées')}
 VW.bak=()=>{AF=()=>{storageInfo();offlineInfo()};const g=D.s.gh,t=tok(),fo=(v,l)=>`<option value="${v}" ${g.freq==v?'selected':''}>${l}</option>`;
   return`<div class="card p-3 mb-3"><b>Sauvegarde locale (JSON, tous les véhicules)</b><p class="small text-muted">Dernier export : ${M.local?new Date(M.local).toLocaleString('fr-FR'):'jamais'}. Le jeton GitHub n'est jamais inclus.<br>Version de l'application : <b>${APP_VER}</b> · format de sauvegarde ${DB.list.length>1?'v3 (plusieurs véhicules : les anciennes versions ne peuvent pas la lire)':'v2 (lisible par toutes les versions)'}.</p><div id="stinfo" class="small mb-1"></div><div id="offinfo" class="small mb-1"></div><button class="btn btn-outline-secondary btn-sm mb-2" onclick="prepOffline()"><i class="fa-solid fa-plane"></i> Préparer le mode hors ligne</button>
   <div><button class="btn btn-outline-dark btn-sm me-1 mb-1" onclick="jsonOut()"><i class="fa-solid fa-download"></i> Télécharger</button><label class="btn btn-outline-dark btn-sm me-1 mb-1"><i class="fa-solid fa-upload"></i> Restaurer un fichier<input type="file" accept=".json" hidden onchange="jsonIn(this)"></label><button class="btn btn-outline-secondary btn-sm me-1 mb-1" onclick="mmpRepair()" title="Vide le cache de l'application (pas vos données) et recharge la dernière version"><i class="fa-solid fa-arrows-rotate"></i> Mettre à jour l'application</button><button class="btn btn-outline-danger btn-sm mb-1" onclick="resetAll()"><i class="fa-solid fa-trash"></i> Réinitialiser</button></div></div>
@@ -456,7 +451,7 @@ VW.bak=()=>{AF=()=>{storageInfo();offlineInfo()};const g=D.s.gh,t=tok(),fo=(v,l)
   <div class="col-md-6"><label class="form-label small">Jeton d'accès personnel — actuel : <b>${t?'••••••••••••'+esc(t.slice(-4)):'aucun'}</b></label><input class="form-control" id="gh_tok" type="password" autocomplete="off" placeholder="Coller un jeton pour enregistrer ou remplacer"></div></div>
   <div class="mt-3"><button class="btn btn-outline-dark btn-sm me-1 mb-1" onclick="ghCfg(true)">Enregistrer la configuration</button><button class="btn btn-outline-dark btn-sm me-1 mb-1" onclick="ghTest()"><i class="fa-solid fa-plug"></i> Tester la connexion</button><button class="btn btn-acc btn-sm me-1 mb-1" onclick="ghCfg();ghPush(true)"><i class="fa-solid fa-cloud-arrow-up"></i> Sauvegarder maintenant</button><button class="btn btn-outline-dark btn-sm me-1 mb-1" onclick="ghList()"><i class="fa-solid fa-clock-rotate-left"></i> Voir les sauvegardes et restaurer</button><button class="btn btn-outline-danger btn-sm me-1 mb-1" onclick="ghCfg();ghPrune(true)"><i class="fa-solid fa-broom"></i> Supprimer les anciennes</button><button class="btn btn-outline-danger btn-sm mb-1" onclick="tokDel()">Supprimer le jeton</button></div>
   <div id="blist" class="mt-3"></div>
-  <div class="small text-muted mt-2">Pour révoquer le jeton côté GitHub : Settings › Developer settings › Personal access tokens. L'application reste utilisable sans GitHub ; les données restent d'abord dans ce navigateur.</div></div>${syncCard()}${supCard()}`};
+  <div class="small text-muted mt-2">Pour révoquer le jeton côté GitHub : Settings › Developer settings › Personal access tokens. L'application reste utilisable sans GitHub ; les données restent d'abord dans ce navigateur.</div></div>${syncCard()}`};
 
 /* ===== Paramètres ===== */
 VW.set=()=>{const s=D.s,g=s.gh,t=tok(),op=v=>MN.map((n,i)=>`<option value="${i+1}" ${i+1==v?'selected':''}>${n}</option>`).join(''),ta=(id,l,a)=>`<div class="col-md-4"><label class="form-label small">${l} (une par ligne)</label><textarea class="form-control" id="${id}" rows="6">${esc(a.join('\n'))}</textarea></div>`,fo=(v,l)=>`<option value="${v}" ${g.freq==v?'selected':''}>${l}</option>`;
@@ -487,8 +482,8 @@ function ghStatus(){const g=D.s.gh,s=stInfo();return`<div class="small"><span cl
 function stat(s,e){M.st=s;if(e!==undefined)M.err=e;saveM();const el=$('#ghst');if(el)el.innerHTML=ghStatus();syncIcon()}
 /* icône d'état de la sauvegarde automatique, visible en permanence dans l'en-tête (PC, téléphone) */
 function syncState(){const g=D.s.gh;
-  if(!(tok()&&g.owner&&g.repo)&&!suReady())return{c:'secondary',i:'cloud',l:'Non configurée',t:'Sauvegarde GitHub non configurée : cliquez pour la configurer'};
-  if(g.sync||SB.sync){const sl=M.syLast?new Date(M.syLast).toLocaleString('fr-FR'):'jamais';
+  if(!tok()||!g.owner||!g.repo)return{c:'secondary',i:'cloud',l:'Non configurée',t:'Sauvegarde GitHub non configurée : cliquez pour la configurer'};
+  if(g.sync){const sl=M.syLast?new Date(M.syLast).toLocaleString('fr-FR'):'jamais';
     if(M.sy=='pending')return{c:'primary',i:'arrows-rotate fa-spin',l:'Synchro…',t:'Synchronisation en cours…'};
     if(M.sy=='fail')return{c:'danger',i:'triangle-exclamation',l:'Échec synchro',t:'Échec de la synchronisation : '+(M.syErr||'erreur inconnue')+' (cliquez pour voir)'};
     if(M.sy=='ok')return{c:'success',i:'arrows-rotate',l:'Synchronisé',t:'Synchronisation automatique active · dernière : '+sl}}
@@ -608,132 +603,50 @@ function applySync(mj){const list=JSON.parse(mj).map(v=>{const d=merge(def(),v);
   if(!ed){Object.keys(E).forEach(k=>E[k]=null);Object.keys(F).forEach(k=>delete F[k])}
   localStorage.setItem(KEY,JSON.stringify(DB));M.dirty=true;saveM();
   if(!ed)render()}                                              /* en cours de saisie : on ne touche pas à l'écran, les nouvelles données s'affichent à la page suivante */
-/* ===== Supabase : accès réseau (même rôle que api() pour GitHub) ===== */
-async function suFetch(u,o){if(!navigator.onLine)throw new Error('Hors ligne : Supabase injoignable (vos données locales sont intactes)');try{return await fetch(u,o)}catch(e){throw new Error('Réseau indisponible : Supabase injoignable')}}
-async function suErr(r,f){let m='';try{const j=await r.json();m=j.error_description||j.msg||j.message||j.error||''}catch(e){}return Object.assign(new Error('Supabase : '+(m||f+' ('+r.status+')')),{status:r.status})}
-function suSess(j){SB.access=j.access_token;SB.refresh=j.refresh_token;SB.exp=Date.now()+(j.expires_in||3600)*1000;suSave()}
-async function suToken(){
-  if(!SB.refresh)throw new Error('Supabase : non connecté (onglet Sauvegarde › Se connecter)');
-  if(SB.access&&SB.exp-6e4>Date.now())return SB.access;
-  const r=await suFetch(SB.url+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:{apikey:SB.key,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:SB.refresh})});
-  if(!r.ok){if(r.status>=400&&r.status<500){SB.access=SB.refresh='';suSave()}throw await suErr(r,'session expirée, reconnectez-vous')}
-  suSess(await r.json());return SB.access}
-async function suRest(method,query,body,prefer){
-  const h={apikey:SB.key,Authorization:'Bearer '+await suToken(),'Content-Type':'application/json'};if(prefer)h.Prefer=prefer;
-  const r=await suFetch(SB.url+'/rest/v1/'+SUT+query,{method,cache:'no-store',headers:h,body:body?JSON.stringify(body):undefined});
-  if(!r.ok)throw await suErr(r,'erreur');
-  return method=='GET'||prefer=='return=representation'?r.json():null}
-async function suGet(){const a=await suRest('GET','?select=data,version&limit=1');return a[0]?{o:a[0].data,ver:a[0].version}:null}
-async function suVer(){const a=await suRest('GET','?select=version&limit=1');return a[0]?a[0].version:null}   /* quelques octets seulement : économise la bande passante */
-async function suPut(o,cur){   /* concurrence optimiste : n'écrit que si personne n'a écrit entre-temps (équivalent du « sha » GitHub) */
-  if(!cur){try{await suRest('POST','',{data:o});return{ver:1}}catch(e){if(e.status!=409)throw e;
-    if(await suVer()==null)throw new Error('Supabase : une ligne existe déjà mais ce compte ne peut pas la lire (policy « select » manquante ?). Relancez supabase-motor.sql dans Supabase');
-    return{conflict:true}}}   /* vrai conflit : un autre appareil vient de créer la ligne */
-  const a=await suRest('PATCH','?version=eq.'+cur.ver,{data:o,version:cur.ver+1,updated_at:new Date().toISOString()},'return=representation');
-  if(a.length)return{ver:cur.ver+1};
-  const sv=await suVer();
-  if(sv===cur.ver)throw new Error('Supabase : écriture refusée alors que la version n\'a pas changé (policy « update » manquante ?). Relancez supabase-motor.sql dans Supabase');
-  return{conflict:true,sv}}   /* vrai conflit : la version a changé entre-temps */
-
-/* ===== Synchronisation : un même moteur de fusion, un « stockage distant » par service ===== */
-const SYKSB='mmp_syncbase_sb';   /* chaque service a SA base : un stockage en retard ne doit jamais faire croire qu'on a supprimé des données */
-class SyCancel extends Error{}
-const syNames={gh:'GitHub',sb:'Supabase'};
-async function syncOne(kind,manual){
-  const isSb=kind=='sb',BK=isSb?SYKSB:SYNCK,g=D.s.gh,label=syNames[kind];let base=null,changed=false;
-  try{base=JSON.parse(localStorage.getItem(BK))}catch(e){}
-  if(base&&!Array.isArray(base.vehicles))base=null;
-  /* Supabase, synchro automatique : si la version distante n'a pas bougé et qu'on n'a rien changé, on s'arrête (pas de téléchargement) */
-  if(isSb&&!manual&&base&&SB.ver!=null){const v=await suVer();if(v!=null&&v===SB.ver&&eq(canon(DB.list.map(stripV)),canon(base.vehicles)))return false}
-  const path=isSb?'':syPath(g),q='?ref='+encodeURIComponent(g.branch);
-  for(let i=0;i<3;i++){
-    let sha,ver,remote=null,o=null;
-    if(isSb){const c=await suGet();if(c){ver=c.ver;o=c.o}}
-    else{const r=await api(path,{q});
+async function ghSync(manual){
+  if(syncing){syAgain=true;return}
+  const g=D.s.gh;if(!tok()||!g.owner||!g.repo){if(manual)toast('Configuration GitHub incomplète (propriétaire, dépôt ou jeton)',1);return}
+  syncing=true;syStat('pending');
+  try{const path=syPath(g),q='?ref='+encodeURIComponent(g.branch);let base=null,changed=false;
+    try{base=JSON.parse(localStorage.getItem(SYNCK))}catch(e){}
+    if(base&&!Array.isArray(base.vehicles))base=null;
+    for(let i=0;i<3;i++){
+      let sha,remote=null;const r=await api(path,{q});
       if(r.ok){const j=await r.json();sha=j.sha;let txt;
         if(j.content&&j.encoding=='base64')txt=new TextDecoder().decode(Uint8Array.from(atob(j.content.replace(/\s/g,'')),c=>c.charCodeAt(0)));
         else{const rr=await api(path,{q,raw:1});if(!rr.ok)throw new Error(herr(rr.status));txt=await rr.text()}
-        try{o=JSON.parse(txt)}catch(e){throw new Error('Fichier de synchronisation illisible')}}
-      else if(r.status!=404)throw new Error(herr(r.status))}
-    if(o){if(!validB(o))throw new Error(badB(o));remote=(o.version>=3?o.data.vehicles:[o.data]).map(stripV)}
-    const local=DB.list.map(stripV);let merged;
-    if(!remote)merged=local;
-    else if(!base&&isPristine())merged=remote;                                   /* appareil vide : on récupère simplement les données */
-    else{
-      if(!base&&!manual)throw new Error('Première synchronisation avec '+label+' : appuyez sur « Synchroniser maintenant » (onglet Sauvegarde)');
-      if(!base&&i==0&&!confirm('Première synchronisation de cet appareil avec '+label+'.\n\nLes données de cet appareil et celles de '+label+' vont être FUSIONNÉES (rien n\'est effacé). Si les deux appareils ont chacun créé leur propre véhicule, vous aurez deux véhicules : supprimez simplement celui en trop.\n\nContinuer ?'))throw new SyCancel();
-      merged=mAll(base?base.vehicles:[],local,remote)}
-    const mj=JSON.stringify(merged);                                              /* instantané figé avant toute attente réseau */
-    if(!eq(canon(merged),canon(local))){applySync(mj);changed=true}
-    if(!remote||!eq(canon(merged),canon(remote))){
-      const pl='{"app":"motor-manager-pro","kind":"sync","version":3,"exportedAt":"'+new Date().toISOString()+'","appVersion":"'+APP_VER+'","data":{"vehicles":'+mj+'}}';
-      if(isSb){const p=await suPut(JSON.parse(pl),remote?{ver}:null);
-        if(p.conflict){if(i<2){base={vehicles:JSON.parse(mj)};continue}throw new Error('Supabase : conflit de version persistant (attendue '+(remote?ver:'aucune ligne')+', sur le serveur '+(p.sv==null?'aucune':p.sv)+'). Fermez l\'application sur les autres appareils/onglets, puis « Mettre à jour l\'application » et réessayez')}
-        ver=p.ver}
-      else{const body={message:'Synchronisation Motor Manager Pro',content:b64(pl),branch:g.branch};
+        let o;try{o=JSON.parse(txt)}catch(e){throw new Error('Fichier de synchronisation illisible')}
+        if(!validB(o))throw new Error(badB(o));remote=(o.version>=3?o.data.vehicles:[o.data]).map(stripV)}
+      else if(r.status!=404)throw new Error(herr(r.status));
+      const local=DB.list.map(stripV);let merged;
+      if(!remote)merged=local;
+      else if(!base&&isPristine())merged=remote;                                   /* appareil vide : on récupère simplement les données */
+      else{
+        if(!base&&!manual)throw new Error('Première synchronisation : appuyez sur « Synchroniser maintenant » (onglet Sauvegarde)');
+        if(!base&&i==0&&!confirm('Première synchronisation de cet appareil.\n\nLes données de cet appareil et celles de GitHub vont être FUSIONNÉES (rien n\'est effacé). Si les deux appareils ont chacun créé leur propre véhicule, vous aurez deux véhicules : supprimez simplement celui en trop.\n\nContinuer ?')){syStat('none','');return}
+        merged=mAll(base?base.vehicles:[],local,remote)}
+      const mj=JSON.stringify(merged);                                              /* instantané figé avant toute attente réseau */
+      if(!eq(canon(merged),canon(local))){applySync(mj);changed=true}
+      if(!remote||!eq(canon(merged),canon(remote))){
+        const body={message:'Synchronisation Motor Manager Pro',content:b64('{"app":"motor-manager-pro","kind":"sync","version":3,"exportedAt":"'+new Date().toISOString()+'","appVersion":"'+APP_VER+'","data":{"vehicles":'+mj+'}}'),branch:g.branch};
         if(sha)body.sha=sha;
         const p=await api(path,{m:'PUT',b:body});
-        if(!p.ok){if((p.status==409||p.status==422)&&i<2){base={vehicles:JSON.parse(mj)};continue}throw new Error(herr(p.status))}}}
-    localStorage.setItem(BK,'{"vehicles":'+mj+'}');
-    if(isSb){SB.ver=ver;suSave()}
-    break}
-  return changed}
-/* Services à synchroniser : ceux dont l'interrupteur est activé et qui sont configurés ; GitHub et Supabase peuvent l'être ensemble */
-const syReady={gh:()=>{const g=D.s.gh;return !!(tok()&&g.owner&&g.repo)},sb:suReady};
-const syOn={gh:()=>!!D.s.gh.sync,sb:()=>!!SB.sync};
-const autoKinds=()=>['gh','sb'].filter(k=>syOn[k]()&&syReady[k]());
-async function ghSync(manual){
-  if(syncing){syAgain=true;return}
-  let kinds=autoKinds();if(!kinds.length&&manual)kinds=['gh','sb'].filter(k=>syReady[k]());
-  if(!kinds.length){if(manual)toast('Configuration incomplète : renseignez GitHub (propriétaire, dépôt, jeton) ou connectez-vous à Supabase',1);return}
-  syncing=true;syStat('pending');
-  const errs=[];let changed=false,ok=0,cancel=false;
-  try{
-    /* si un service apporte du nouveau, on repasse sur l'autre pour qu'ils restent identiques */
-    for(let pass=0;pass<(kinds.length>1?2:1)&&!cancel;pass++){let again=false;
-      for(const k of kinds){if(cancel||errs.some(x=>x.k==k))continue;
-        try{const c=await syncOne(k,manual);if(pass==0)ok++;if(c){changed=true;again=true}}
-        catch(e){if(e instanceof SyCancel){cancel=true}else errs.push({k,e})}}
-      if(!again)break}
-    if(cancel){syStat('none','');return}
-    if(ok){M.syLast=new Date().toISOString()}
-    if(errs.length){const msg=errs.map(x=>(kinds.length>1?syNames[x.k]+' → ':'')+x.e.message).join(' ; ');syStat('fail',msg);if(manual)toast(msg,1)}
-    else{syStat('ok','');
-      if(manual)toast(changed?'Synchronisé ('+kinds.map(k=>syNames[k]).join(' + ')+') : données mises à jour':'Synchronisé ('+kinds.map(k=>syNames[k]).join(' + ')+') : tout est à jour');
-      else if(changed)toast('Données mises à jour depuis un autre appareil')}
-    if(changed&&V=='bak'&&!editing())render()}
+        if(!p.ok){if((p.status==409||p.status==422)&&i<2){base={vehicles:JSON.parse(mj)};continue}throw new Error(herr(p.status))}}
+      localStorage.setItem(SYNCK,'{"vehicles":'+mj+'}');M.syLast=new Date().toISOString();syStat('ok','');
+      if(manual)toast(changed?'Synchronisé : données mises à jour depuis GitHub':'Synchronisé : tout est à jour');
+      else if(changed)toast('Données mises à jour depuis un autre appareil');
+      if(V=='bak'&&!editing())render();
+      break}}
   catch(e){syStat('fail',e.message);if(manual)toast(e.message,1)}
-  finally{syncing=false;if(syAgain){syAgain=false;setTimeout(autoSync,1500)}}}
-function autoSync(){if(!autoKinds().length||!navigator.onLine||document.visibilityState=='hidden')return;if(syncing){syAgain=true;return}ghSync(false)}
-function syncSoon(){if(!autoKinds().length)return;clearTimeout(syT);syT=setTimeout(autoSync,5000)}
-function syncToggle(on){D.s.gh.sync=!!on;localStorage.setItem(KEY,JSON.stringify(DB));syIcon();if(on){ghCfg();ghSync(true)}else toast('Synchronisation GitHub désactivée')}
-function suCfg(){const x=i=>$('#'+i);if(!x('su_url'))return;const was=SB.sync;
-  SB.url=x('su_url').value.trim().replace(/\/+$/,'');SB.key=x('su_key').value.replace(/\s+/g,'');SB.email=x('su_email').value.trim();suSave();return was}
-async function suLogin(){
-  try{suCfg();const pw=$('#su_pw').value;
-    if(!SB.url||!SB.key||!SB.email||!pw)return toast('Remplissez l\'URL, la clé, l\'e-mail et le mot de passe',1);
-    const r=await suFetch(SB.url+'/auth/v1/token?grant_type=password',{method:'POST',headers:{apikey:SB.key,'Content-Type':'application/json'},body:JSON.stringify({email:SB.email,password:pw})});
-    if(!r.ok)throw await suErr(r,'connexion refusée');
-    suSess(await r.json());$('#su_pw').value='';toast('Connecté à Supabase');render();syIcon()}
-  catch(e){toast(e.message,1)}}
-function suLogout(){SB.access=SB.refresh='';SB.exp=0;SB.sync=false;suSave();syIcon();render();toast('Déconnecté de Supabase')}
-function suToggle(on){suCfg();SB.sync=!!on;suSave();syIcon();if(on){if(!suReady()){SB.sync=false;suSave();render();return toast('Connectez-vous d\'abord à Supabase',1)}ghSync(true)}else toast('Synchronisation Supabase désactivée')}
+  syncing=false;if(syAgain){syAgain=false;setTimeout(autoSync,1500)}}
+function autoSync(){const g=D.s.gh;if(!g.sync||!tok()||!g.owner||!g.repo||!navigator.onLine||document.visibilityState=='hidden')return;if(syncing){syAgain=true;return}ghSync(false)}
+function syncSoon(){if(!D.s.gh.sync)return;clearTimeout(syT);syT=setTimeout(autoSync,5000)}
+function syncToggle(on){D.s.gh.sync=!!on;localStorage.setItem(KEY,JSON.stringify(DB));syIcon();if(on){ghCfg();ghSync(true)}else toast('Synchronisation automatique désactivée')}
 const syncCard=()=>{const g=D.s.gh;return`<div class="card p-3 mb-3"><b><i class="fa-solid fa-arrows-rotate"></i> Synchronisation entre appareils</b>
   <div class="alert alert-info small my-2">Tous vos téléphones partagent <b>un seul fichier</b> dans le dépôt GitHub configuré ci-dessus (<code>${esc(bdir(g))}sync/motor-manager-sync.json</code>). À chaque synchronisation, l'appareil <b>fusionne</b> ses changements avec ceux des autres (ajouts, modifications, suppressions) : rien n'est remplacé en bloc. Sur un appareil vide, la première synchronisation récupère simplement les données. Configurez <b>le même dépôt, la même branche, le même dossier et un jeton</b> sur chaque appareil. Si deux appareils modifient le <b>même</b> enregistrement en même temps, celui qui synchronise en dernier l'emporte.</div>
   <div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" id="gh_sync" ${g.sync?'checked':''} onchange="syncToggle(this.checked)"><label class="form-check-label" for="gh_sync">Synchronisation automatique (à l'ouverture, après chaque modification, puis toutes les 90 s)</label></div>
   <div id="syst" class="my-2">${syStatus()}</div>
   <button class="btn btn-acc btn-sm" onclick="ghCfg();ghSync(true)"><i class="fa-solid fa-arrows-rotate"></i> Synchroniser maintenant</button></div>`};
-
-const supCard=()=>`<div class="card p-3 mb-3"><b><i class="fa-solid fa-bolt"></i> Synchronisation Supabase</b>
-  <div class="alert alert-info small my-2">Peut fonctionner <b>en même temps que GitHub</b> : les deux stockages sont alors tenus à jour avec les mêmes données (fusion enregistrement par enregistrement, comme pour GitHub). Table <code>sync_motor</code> (voir <code>supabase-motor.sql</code>). Mêmes URL, clé et compte sur chaque appareil. Utilisez la clé <b>publique</b> (anon / publishable), <b>jamais</b> la clé secrète.</div>
-  <div class="row g-2 mb-2"><div class="col-md-6"><input id="su_url" class="form-control form-control-sm" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" placeholder="URL du projet (https://xxxx.supabase.co)" value="${esc(SB.url||'')}" onchange="suCfg()"></div>
-  <div class="col-md-6"><input id="su_key" type="password" class="form-control form-control-sm" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" placeholder="Clé publique (anon / publishable)" value="${esc(SB.key||'')}" onchange="suCfg()"></div>
-  <div class="col-md-5"><input id="su_email" type="email" class="form-control form-control-sm" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="username" placeholder="E-mail du compte" value="${esc(SB.email||'')}" onchange="suCfg()"></div>
-  <div class="col-md-4"><input id="su_pw" type="password" class="form-control form-control-sm" autocomplete="current-password" placeholder="Mot de passe (non enregistré)"></div>
-  <div class="col-md-3 d-flex gap-2"><button class="btn btn-acc btn-sm" onclick="suLogin()">Se connecter</button>${SB.refresh?'<button class="btn btn-outline-danger btn-sm" onclick="suLogout()">Déconnexion</button>':''}</div></div>
-  <div class="small text-muted mb-2">${suReady()?'Connecté : '+esc(SB.email||''):'Non connecté'}</div>
-  <div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" id="su_sync" ${SB.sync?'checked':''} onchange="suToggle(this.checked)"><label class="form-check-label" for="su_sync">Synchronisation automatique via Supabase (à l'ouverture, après chaque modification, puis toutes les 90 s)</label></div>
-  <button class="btn btn-acc btn-sm" onclick="suCfg();ghSync(true)"><i class="fa-solid fa-arrows-rotate"></i> Synchroniser maintenant</button></div>`;
 
 /* ===== Stockage protégé (le navigateur n'efface pas les données automatiquement) ===== */
 async function storageInfo(){const e=$('#stinfo');if(!e)return;let p=null,u=null;
