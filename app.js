@@ -430,7 +430,7 @@ VW.rep=()=>{const b=(f,l,i)=>`<button class="btn btn-outline-dark btn-sm me-1 mb
   <hr class="my-3"><b><i class="fa-brands fa-whatsapp"></i> Partager sur WhatsApp</b><p class="small text-muted mt-1">Sur téléphone, le menu de partage s'ouvre avec le PDF joint : choisissez WhatsApp. Sinon le PDF est téléchargé et WhatsApp s'ouvre avec le résumé : joignez simplement le fichier.</p>${b("pdfShare('mois')",'PDF mensuel','share-nodes')}${b("pdfShare('saison')",'PDF saisonnier','share-nodes')}${b("waText('mois')",'Résumé mensuel (texte)','comment')}${b("waText('saison')",'Résumé saisonnier (texte)','comment')}</div></div></div>`};
 
 /* ===== Sauvegarde locale JSON ===== */
-const APP_VER='2026.12.04';
+const APP_VER='2026.12.05';
 /* Un seul véhicule : format v2, lisible par TOUTES les versions de l'app. Plusieurs véhicules : format v3 (versions récentes uniquement). */
 const snapshot=()=>{const vs=DB.list.map(v=>{const d=JSON.parse(JSON.stringify(v));delete d.s.gh;return d}),b={app:'motor-manager-pro',exportedAt:new Date().toISOString(),appVersion:APP_VER};return vs.length==1?{...b,version:2,data:vs[0]}:{...b,version:3,data:{act:DB.act,vehicles:vs}}};
 const hash=o=>{const s=JSON.stringify(o);let h=5381;for(let i=0;i<s.length;i++)h=(h*33^s.charCodeAt(i))>>>0;return h+':'+s.length};
@@ -631,8 +631,9 @@ async function suPut(o,cur){   /* concurrence optimiste : n'écrit que si person
     return{conflict:true}}}   /* vrai conflit : un autre appareil vient de créer la ligne */
   const a=await suRest('PATCH','?version=eq.'+cur.ver,{data:o,version:cur.ver+1,updated_at:new Date().toISOString()},'return=representation');
   if(a.length)return{ver:cur.ver+1};
-  if(await suVer()===cur.ver)throw new Error('Supabase : écriture refusée alors que la version n\'a pas changé (policy « update » manquante ?). Relancez supabase-motor.sql dans Supabase');
-  return{conflict:true}}   /* vrai conflit : la version a changé entre-temps */
+  const sv=await suVer();
+  if(sv===cur.ver)throw new Error('Supabase : écriture refusée alors que la version n\'a pas changé (policy « update » manquante ?). Relancez supabase-motor.sql dans Supabase');
+  return{conflict:true,sv}}   /* vrai conflit : la version a changé entre-temps */
 
 /* ===== Synchronisation : un même moteur de fusion, un « stockage distant » par service ===== */
 const SYKSB='mmp_syncbase_sb';   /* chaque service a SA base : un stockage en retard ne doit jamais faire croire qu'on a supprimé des données */
@@ -667,7 +668,7 @@ async function syncOne(kind,manual){
     if(!remote||!eq(canon(merged),canon(remote))){
       const pl='{"app":"motor-manager-pro","kind":"sync","version":3,"exportedAt":"'+new Date().toISOString()+'","appVersion":"'+APP_VER+'","data":{"vehicles":'+mj+'}}';
       if(isSb){const p=await suPut(JSON.parse(pl),remote?{ver}:null);
-        if(p.conflict){if(i<2){base={vehicles:JSON.parse(mj)};continue}throw new Error('Supabase : conflit de version, réessayez')}
+        if(p.conflict){if(i<2){base={vehicles:JSON.parse(mj)};continue}throw new Error('Supabase : conflit de version persistant (attendue '+(remote?ver:'aucune ligne')+', sur le serveur '+(p.sv==null?'aucune':p.sv)+'). Fermez l\'application sur les autres appareils/onglets, puis « Mettre à jour l\'application » et réessayez')}
         ver=p.ver}
       else{const body={message:'Synchronisation Motor Manager Pro',content:b64(pl),branch:g.branch};
         if(sha)body.sha=sha;
