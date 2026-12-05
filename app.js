@@ -1,1168 +1,900 @@
-/* Suivi Heures & Revenus — données en localStorage, aucun backend */
 'use strict';
-const KEY = 'suiviHeuresEcole';
-const MOIS = ['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
-const JOURS = ['Dimanche','Lundi','Mardi','Mercredi','Jeudi','Vendredi','Samedi'];
-const $ = s => document.querySelector(s);
-const now = new Date();
-let page = 'dashboard', Y = now.getFullYear(), M = now.getMonth(), charts = [];
+/* ===== MOTOR MANAGER PRO v2 — données & utilitaires ===== */
+const KEY='mmp_v3',K2='mmp_v2',KT='mmp_gh_token',KM='mmp_meta',MN=['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
+/* ===== Supabase : configuration (stockée à part, jamais dans les sauvegardes JSON) ===== */
+const SUK='mmp_sb',SUT='sync_motor';
+let SB=(()=>{try{return JSON.parse(localStorage.getItem(SUK))||{}}catch(e){return{}}})();
+const suSave=()=>{try{localStorage.setItem(SUK,JSON.stringify(SB))}catch(e){}};
+const suReady=()=>!!(SB.url&&SB.key&&SB.refresh);
+let rtLastW=-1;   /* dernière version écrite par CET appareil (pour ignorer l'écho de nos propres écritures) */
+const def=()=>({v:2,s:{veh:'Mon véhicule',start:9,end:6,price:15.2,ivl:5000,warn:500,big:500,cur:'DH',rd:14,bud:{},remain:null,tank:null,l100ref:null,l100mode:'auto',ce:['Carburant','Parking','Entretien','Vidange','Assurance','Autres'],cr:['Cours','Parking','Autres'],students:[],stprice:{},gh:{owner:'',repo:'',branch:'main',path:'backups/motor-manager-backup.json',dir:'backups/',freq:'daily',keep:0,snap:false,sync:false}},km:[],exp:[],rev:[],fuel:[],oil:[],rem:[]});
+function merge(d,x){const gh=Object.assign(def().s.gh,x.s&&x.s.gh);Object.assign(d.s,x.s);d.s.gh=gh;['km','exp','rev','fuel','oil','rem'].forEach(k=>d[k]=Array.isArray(x[k])?x[k].map(cleanRec):[]);return d}
+function load1(){try{let x=JSON.parse(localStorage.getItem(K2));if(!x){const o=JSON.parse(localStorage.getItem('mmp_v1'));if(o&&o.s){const sd={};o.km.forEach(r=>{if(!sd[r.date]||r.odo>sd[r.date].odo)sd[r.date]=r});x={s:{veh:o.s.veh,start:o.s.start,end:o.s.end,price:o.s.price,cur:o.s.cur,ce:o.s.ce,cr:o.s.cr},km:Object.values(sd).map(r=>({id:r.id,date:r.date,odo:r.odo})),exp:o.exp,rev:o.rev,fuel:o.fuel.map(f=>({...f,full:true})),oil:[]}}}if(x&&x.s)return merge(def(),x)}catch(e){}return def()}
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+/* identifiants : uniquement lettres, chiffres, _ - . (les id sont insérés dans des attributs onclick ; une donnée venant de GitHub ou d'un fichier ne doit pas pouvoir y injecter du code) */
+const sid=x=>typeof x=='string'&&!/^[\w.-]+$/.test(x)?x.replace(/[^\w.-]/g,'_'):x;
+const cleanRec=r=>r&&typeof r=='object'&&((r.id!=null&&sid(r.id)!==r.id)||(r.fid!=null&&sid(r.fid)!==r.fid))?{...r,...(r.id!=null?{id:sid(r.id)}:{}),...(r.fid!=null?{fid:sid(r.fid)}:{})}:r;
+function loadDB(){try{const x=JSON.parse(localStorage.getItem(KEY));if(x&&Array.isArray(x.list)&&x.list.length){const list=x.list.map(v=>{const d=merge(def(),v);d.id=sid(v.id)||uid();return d});return{v:3,act:list.some(v=>v.id==x.act)?x.act:list[0].id,list,gh:Object.assign(def().s.gh,x.gh)}}}catch(e){}
+  const d=load1();d.id=uid();return{v:3,act:d.id,list:[d],gh:d.s.gh}}
+let DB=loadDB(),D=DB.list.find(v=>v.id==DB.act)||DB.list[0],V='sai',AF=null;
+const linkGh=()=>DB.list.forEach(v=>v.s.gh=DB.gh);linkGh();const F={},E={},CH={},P={type:'saison',from:'',to:''};
+let M=Object.assign({st:'none',last:null,size:null,err:'',hash:null,local:null,dirty:false},(()=>{try{return JSON.parse(localStorage.getItem(KM))||{}}catch(e){return{}}})());
+const saveM=()=>localStorage.setItem(KM,JSON.stringify(M));
+let syT=null,CYC=null;
+const save=nd=>{CYC=null;localStorage.setItem(KEY,JSON.stringify(DB));if(!nd){M.dirty=true;saveM();sched();syncSoon()}};
+const $=s=>document.querySelector(s);
+const nf=new Intl.NumberFormat('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const fm=v=>v==null||isNaN(v)?'-':nf.format(v)+' '+D.s.cur;
+const cu=s=>String(s).replace(/\bDH\b/g,()=>D.s.cur);
+const fn=(v,u='')=>v==null||isNaN(v)?'-':nf.format(v)+cu(u);
+const fd=i=>i?i.split('-').reverse().join('/'):'';
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const today=()=>iso(new Date());
+const inR=(d,r)=>d>=r[0]&&d<=r[1];
+const ALL=['0000','9999'];
+const srt=(a,asc)=>a.slice().sort((x,y)=>x.date<y.date?(asc?-1:1):x.date>y.date?(asc?1:-1):0);
+const num=v=>parseFloat(String(v).replace(',','.'));
+function toast(m,e,a){const t=$('#toast');t.textContent=m;if(a){const b=document.createElement('button');b.type='button';b.className='tbtn';b.textContent=a.l;b.onclick=()=>{clearTimeout(toast.t);t.className='';a.f()};t.append(b)}t.className='show'+(e?' err':'');clearTimeout(toast.t);toast.t=setTimeout(()=>t.className='',a?8000:3500)}
 
-/* ---------- Données ---------- */
-const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-/* Convertit l'ancien format (une seule école) vers le format multi-écoles */
-function migrate(d) {
-  if (!d || !Array.isArray(d.sessions)) return null;
-  if (!Array.isArray(d.schools)) {
-    const o = d.settings || {};
-    d.schools = [{ id: 's1', name: o.school || 'Mon École', rate: +o.rate || 100, notes: o.notes || '' }];
-    d.settings = { fy: o.fy || now.getFullYear() };
-  }
-  if (!d.schools.length) d.schools.push({ id: uid(), name: 'Mon École', rate: 100, notes: '' });
-  d.settings = d.settings || { fy: now.getFullYear() };
-  d.off = Array.isArray(d.off) ? d.off : [];            // jours fériés / absences
-  d.pay = d.pay && typeof d.pay === 'object' ? d.pay : {}; // paiements par école et par mois
-  d.sessions.forEach(s => { if (!s.school) s.school = d.schools[0].id; });
-  if (!d.schools.some(s => s.id === d.current)) d.current = d.schools[0].id;
-  return d;
-}
-function load() {
-  try { const d = migrate(JSON.parse(localStorage.getItem(KEY))); if (d) return d; } catch (e) { console.warn('Données illisibles', e); }
-  const id = uid();
-  return migrate({ settings: { fy: now.getFullYear() }, schools: [{ id, name: 'Mon École', rate: 100, notes: '' }], current: id, sessions: [] }); // ajoute off / pay
-}
-const sch = () => db.schools.find(s => s.id === db.current) || db.schools[0]; // école sélectionnée
-const mine = () => db.sessions.filter(s => s.school === sch().id);          // séances de l'école sélectionnée
-let db = load();
-const save = localOnly => {
-  try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { toast('Erreur de sauvegarde'); }
-  clearTimeout(ghTimer);
-  if (gh.auto && gh.synced && gh.token) ghTimer = setTimeout(() => ghPush(true), 5000); // envoi auto 5 s après le dernier changement
-  const changed = stampChanges();                  // synchro : repère ce qui a changé
-  if (!localOnly && changed) scheduleSync();
-};
-function toast(t, ms = 2500) { const el = $('#toast'); el.textContent = t; el.classList.add('show'); setTimeout(() => el.classList.remove('show'), ms); }
+/* ===== Saison ===== */
+const mo=d=>+d.slice(5,7),wrap=()=>D.s.start>D.s.end;
+let SY=null;
+function curSeason(){const t=new Date(),y=t.getFullYear();return wrap()&&t.getMonth()+1<D.s.start?y-1:y}
+const sy=()=>SY==null?curSeason():SY;
+function seasons(){const a=new Set([curSeason()]);[...D.km,...D.exp,...D.rev,...D.fuel,...D.oil].forEach(r=>{const y=+r.date.slice(0,4);a.add(wrap()&&mo(r.date)<D.s.start?y-1:y)});return[...a].sort((x,y)=>y-x)}
+const slabel=y=>'Saison '+y+(wrap()?'-'+(y+1):'');
+function seasonMonths(){const a=[];let m=D.s.start;for(let i=0;i<12;i++){a.push(m);if(m==D.s.end)break;m=m%12+1}return a}
+function mkeys(){const y=sy();return seasonMonths().map(m=>({m,k:(wrap()&&m<D.s.start?y+1:y)+'-'+String(m).padStart(2,'0')}))}
+const SR=()=>{const k=mkeys();return[k[0].k+'-01',k[k.length-1].k+'-31']};
+function range(){const t=new Date(),ym=(y,m)=>y+'-'+String(m).padStart(2,'0');
+  if(P.type=='saison')return SR();
+  if(P.type=='courant'){const k=ym(t.getFullYear(),t.getMonth()+1);return[k+'-01',k+'-31']}
+  if(P.type=='prec'){const d=new Date(t.getFullYear(),t.getMonth()-1,1),k=ym(d.getFullYear(),d.getMonth()+1);return[k+'-01',k+'-31']}
+  return[P.from||'0000',P.to||'9999']}
 
-/* ---------- Utilitaires ---------- */
-const pad = n => String(n).padStart(2, '0');
-const iso = (y, m, d) => `${y}-${pad(m + 1)}-${pad(d)}`;
-const dim = (y, m) => new Date(y, m + 1, 0).getDate(); // gère les années bissextiles
-const wd = s => JOURS[new Date(s + 'T00:00:00').getDay()];
-const inc = s => s.hours * s.rate;
-const fmt = n => n ? n.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '-';
-const fmtH = n => n ? String(+n.toFixed(2)) : '-';
-const fmtP = n => fmt(n).replace(/[\u202f\u00a0]/g, ' '); // pour les PDF : la police de jsPDF ne sait pas écrire l'espace spécial entre les milliers
-const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const byMonth = (y, m) => mine().filter(s => s.date.startsWith(`${y}-${pad(m + 1)}`)).sort((a, b) => a.date.localeCompare(b.date));
-const sum = l => ({ h: l.reduce((a, s) => a + s.hours, 0), i: l.reduce((a, s) => a + inc(s), 0), d: l.length });
-const monthTotals = y => MOIS.map((_, m) => sum(byMonth(y, m)));
-const yearOf = s => +s.date.slice(0, 4);
+/* ===== Moteur de calcul centralisé ===== */
+const kmRows=()=>srt(D.km,1).map((r,i,a)=>({...r,prev:i?a[i-1].odo:null,dist:i?Math.max(0,r.odo-a[i-1].odo):0,ok:i>0}));
+const sum=(a,r,f='amt')=>a.filter(x=>inR(x.date,r)).reduce((s,x)=>s+x[f],0);
+const isF=e=>e.cat=='Carburant';
+const dcount=(a,r)=>new Set(a.filter(x=>inR(x.date,r)).map(x=>x.date)).size;
+function T(r){const kr=kmRows().filter(x=>inR(x.date,r)),km=kr.reduce((s,x)=>s+x.dist,0),e=sum(D.exp,r),v=sum(D.rev,r),de=dcount(D.exp,r),dv=dcount(D.rev,r),dk=kr.filter(x=>x.ok&&x.dist>0).length;
+  return{km,e,v,net:v-e,fe:sum(D.exp.filter(isF),r),de,dv,dk,ave:de?e/de:null,avv:dv?v/dv:null,avk:dk?km/dk:null,epk:km?e/km:null,vpk:km?v/km:null}}
+function monthly(){const kr=kmRows();return mkeys().map(({m,k})=>{const r=[k+'-01',k+'-31'],E_=D.exp.filter(x=>inR(x.date,r)),V_=D.rev.filter(x=>inR(x.date,r)),K_=kr.filter(x=>inR(x.date,r)&&x.ok),km=K_.reduce((s,x)=>s+x.dist,0),e=E_.reduce((s,x)=>s+x.amt,0),v=V_.reduce((s,x)=>s+x.amt,0);
+  return{m,k,name:MN[m-1],km,e,v,net:v-e,fe:E_.filter(isF).reduce((s,x)=>s+x.amt,0),epk:km?e/km:null,vpk:km?v/km:null,ae:E_.length>0,av:V_.length>0,ak:K_.length>0}})}
+function avgs(ms){const f=(key,act)=>{const a=ms.filter(x=>x[act]);return a.length?a.reduce((s,x)=>s+x[key],0)/a.length:null};return{v:f('v','av'),e:f('e','ae'),km:f('km','ak')}}
+const catSum=(a,r)=>{const o={};a.filter(x=>inR(x.date,r)).forEach(x=>o[x.cat]=(o[x.cat]||0)+x.amt);return o};
+const lastOdo=()=>{const a=[...D.km,...D.fuel,...D.oil].map(x=>x.odo).filter(x=>x!=null);return a.length?Math.max(...a):null};
+const fsort=()=>D.fuel.slice().sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:(a.odo||0)-(b.odo||0));
+/* Cycles plein→plein : les pleins partiels s'accumulent jusqu'au prochain plein complet */
+function cycles(){if(CYC&&CYC.d===D)return CYC.o;let base=null,acc=0,cost=0;const out=[];
+  for(const f of fsort()){if(base==null){if(f.full&&f.odo!=null)base=f.odo;continue}
+    acc+=f.liters;cost+=f.amt;
+    if(f.full&&f.odo!=null){const d=f.odo-base;if(d>0&&acc>0)out.push({date:f.date,odo:f.odo,dist:d,l:acc,l100:acc/d*100,kml:d/acc,cost,cpk:cost/d});base=f.odo;acc=0;cost=0}}
+  CYC={d:D,o:out};return out}
+function fstat(){const cs=cycles(),td=cs.reduce((s,c)=>s+c.dist,0),tl=cs.reduce((s,c)=>s+c.l,0),tc=cs.reduce((s,c)=>s+c.cost,0),kml=tl?td/tl:null,ts=tankState(D.s.l100mode=='ref'&&refKml()?refKml():(kml||refKml()));
+  return{cs,remL:ts?ts.l:null,last:cs[cs.length-1],l100:td?tl/td*100:null,kml,cpk:td?tc/td:null,bought:D.fuel.reduce((s,f)=>s+f.liters,0),spend:sum(D.exp.filter(isF),ALL),lf:srt(D.fuel)[0],range:ts?ts.km:null}}
+/* Carburant restant : recalculé depuis le dernier plein complet (capacité) ou le point de départ saisi, puis diminue avec le compteur */
+const refKml=()=>D.s.l100ref>0?100/D.s.l100ref:null;
+function tankState(kml,ov){if(!kml)return null;const tk=D.s.tank,rm=D.s.remain,lo=lastOdo(),cur=ov!=null&&!isNaN(ov)&&ov>(lo??-1)?ov:lo,
+  all=[...D.km,...D.fuel,...D.oil],odoAt=d=>{const a=all.filter(x=>x.odo!=null&&x.date<=d).map(x=>x.odo);return a.length?Math.max(...a):null},
+  fs=D.fuel.slice().sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:(a.ts&&b.ts?a.ts-b.ts:(a.odo??1e12)-(b.odo??1e12))),
+  fo=f=>f.odo!=null?f.odo:odoAt(f.date);let base=null,ev=[];
+  /* Point de départ = dernier plein complet (réservoir plein) ou dernier « carburant restant » saisi, le plus récent des deux.
+     Tous les pleins (même partiels, même sans compteur) saisis APRÈS ce point sont ajoutés, après déduction de la consommation depuis le point précédent. */
+  const li=tk?fs.map((f,i)=>f.full&&f.odo!=null?i:-1).filter(i=>i>=0).pop():-1;
+  if(li>=0){base={l:tk,odo:fs[li].odo,ts:fs[li].ts};ev=fs.slice(li+1)}
+  const m=rm&&typeof rm=='object'?rm:(typeof rm=='number'&&lo!=null?{l:rm,odo:lo}:null);
+  if(m){const md=m.date||(all.filter(x=>x.odo===m.odo).map(x=>x.date).sort().pop())||'';
+    if(!base||m.odo>base.odo||(m.odo==base.odo&&(m.ts&&base.ts?m.ts>base.ts:true))){base={l:m.l,odo:m.odo,ts:m.ts};
+      ev=fs.filter(f=>{if(f.ts&&m.ts)return f.ts>m.ts;const q=fo(f);if(!md)return q!=null&&q>m.odo;if(f.date!==md)return f.date>md;if(q!=null&&q!==m.odo)return q>m.odo;return true})}}
+  if(!base)return null;let l=base.l,o=base.odo;
+  ev.forEach(f=>{const q=fo(f);if(q!=null&&q>o){l=Math.max(0,l-(q-o)/kml);o=q}l+=f.liters;if(tk)l=Math.min(l,tk)});
+  if(cur!=null&&cur>o)l=Math.max(0,l-(cur-o)/kml);return{l,km:l*kml,cap:tk||Math.max(base.l,l)}}
+/* Jauge visuelle d'autonomie (se met à jour avec le compteur, même en cours de saisie) */
+function gauge(cur){const f=fstat(),ur=D.s.l100mode=='ref'&&refKml(),m=ur?null:f.kml,kml=ur?refKml():(f.kml||refKml()),ts=tankState(kml,cur),box=h=>`<div class="card p-3 mb-3"><b class="mb-2"><i class="fa-solid fa-gas-pump"></i> Autonomie</b>${h}</div>`;
+  if(!ts)return box('<div class="small text-muted">Pour l\'afficher : page Carburant › renseignez la capacité du réservoir (ou le carburant restant) et, tant qu\'aucun cycle plein→plein n\'est mesuré, une consommation de référence (L/100 km).</div>');
+  const pct=Math.max(0,Math.min(100,ts.l/ts.cap*100)),c=pct<=20?'#b5523b':pct<=35?'#e9a23b':'#3d8361',len=157.08,arc='M10 62A50 50 0 0 1 110 62';
+  return box(`<div class="d-flex align-items-center gap-3 flex-wrap"><svg viewBox="0 0 120 72" width="190" role="img" aria-label="Jauge de carburant : ${Math.round(pct)} %"><path d="${arc}" fill="none" stroke="#e3e7ef" stroke-width="12" stroke-linecap="round"/><path d="${arc}" fill="none" stroke="${c}" stroke-width="12" stroke-linecap="round" stroke-dasharray="${len}" stroke-dashoffset="${(len*(1-pct/100)).toFixed(1)}"/><text x="60" y="52" text-anchor="middle" font-size="17" font-weight="700" fill="currentColor">${Math.round(pct)}%</text><text x="6" y="64" font-size="8" fill="#000000">E</text><text x="108" y="64" font-size="8" fill="#000000">F</text></svg>
+  <div><div style="font-size:1.8rem;font-weight:700;color:${c}">≈ ${Math.round(ts.km)} km</div><div class="small text-muted">${fn(ts.l,' L')} restants · basé sur ${fn(kml,' km/L')} (${m?'mesuré':'référence'})</div>${pct<=20?'<div class="small text-danger mt-1"><i class="fa-solid fa-triangle-exclamation"></i> Niveau bas : prévoyez un plein.</div>':''}</div></div>`)}
+function oilStat(){const l=srt(D.oil)[0];if(!l)return null;const ivl=l.ivl||D.s.ivl,cur=lastOdo()??l.odo,next=l.odo+ivl,rem=next-cur;
+  return{l,ivl,cur,next,rem,pct:Math.max(0,(cur-l.odo)/ivl*100),c:rem<0?'danger':rem<=D.s.warn?'warning':'success',lbl:rem<0?'En retard':rem<=D.s.warn?'Bientôt dû':'À jour'}}
 
-/* ---------- Mutations ---------- */
-function setSession(date, hours, notes, rate) {
-  const i = db.sessions.findIndex(s => s.school === db.current && s.date === date);
-  hours = parseFloat(hours);
-  if (hours > 0 && hours <= 24) db.off = db.off.filter(o => !(o.school === db.current && o.date === date)); // un jour travaillé n'est plus férié/absent
-  if (!(hours > 0)) { if (i >= 0) db.sessions.splice(i, 1); }
-  else if (hours > 24) return toast('Maximum 24 heures par jour');
-  else if (i >= 0) { db.sessions[i].hours = hours; if (notes !== undefined) db.sessions[i].notes = notes; if (rate) db.sessions[i].rate = rate; }
-  else db.sessions.push({ school: db.current, date, hours, rate: rate || sch().rate, notes: notes || '' }); // taux figé à la saisie
-  save(); render();
-}
+/* ===== Graphiques & composants ===== */
+function ch(id,type,labels,sets){const c=document.getElementById(id);if(!c||typeof Chart=='undefined')return;const cols=['#1f6f8b','#e07a5f','#3d8361','#e9a23b','#6c5b7b','#8d99ae','#b5523b'];
+  CH[id]=new Chart(c,{type,data:{labels,datasets:sets.map((s,i)=>({backgroundColor:type=='doughnut'?cols:cols[i],borderColor:type=='line'?cols[i]:undefined,tension:.3,...s,label:s.label==null?s.label:cu(s.label)}))},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:sets.length>1||type=='doughnut'}}}})}
+const cb=(id,t)=>`<div class="col-lg-6"><div class="card p-3"><b class="small">${cu(t)}</b><div class="cbox"><canvas id="${id}"></canvas></div></div></div>`;
+const kp=(l,v,c='')=>`<div class="col-lg-3 col-6"><div class="card kpi ${c}"><span>${l}</span><b>${v}</b></div></div>`;
+const sgn=v=>v>0?'success':v<0?'danger':'';
+const inp=(id,l,v,t='text',c='col-md-3 col-6',x='')=>`<div class="${c}"><label class="form-label small">${cu(l)}</label><input class="form-control" id="${id}" type="${t}" ${t=='number'?'step="any" inputmode="decimal"':''} value="${esc(v)}" ${x}></div>`;
+const ssel=()=>`<div class="col-md-3 col-6"><label class="form-label small">Saison</label><select class="form-select" onchange="SY=+this.value;render()">${seasons().map(y=>`<option value="${y}" ${y==sy()?'selected':''}>${slabel(y)}</option>`).join('')}</select></div>`;
+function bnrBak(){if(!D.s.rd||(tok()&&D.s.gh.owner&&D.s.gh.repo&&D.s.gh.freq!='manual')||(SB.sync&&suReady())||!(D.km.length+D.exp.length+D.rev.length+D.fuel.length+D.oil.length))return'';const l=[M.local,M.last].filter(Boolean).sort().pop(),age=l?(Date.now()-new Date(l))/864e5:Infinity;
+  return age>=D.s.rd?`<div class="alert alert-warning py-2 small">Rappel : ${l?'dernière sauvegarde il y a '+Math.floor(age)+' jours':'aucune sauvegarde effectuée'}. <a href="#" onclick="go('bak');return false">Sauvegarder</a></div>`:''}
 
-/* ---------- Navigation ---------- */
-function render() {
-  charts.forEach(c => c.destroy()); charts = [];
-  document.querySelectorAll('#nav a, #bottomBar button').forEach(a => a.classList.toggle('active', a.dataset.p === page));
-  $('#brandName').textContent = sch().name;
-  $('#schoolSel').innerHTML = db.schools.map(s => `<option value="${s.id}" ${s.id === db.current ? 'selected' : ''}>${esc(s.name)}</option>`).join('');
-  const ys = new Set([Y, now.getFullYear(), db.settings.fy, ...db.sessions.map(yearOf)]);
-  $('#yearSel').innerHTML = [...ys].sort().map(y => `<option ${y === Y ? 'selected' : ''}>${y}</option>`).join('');
-  $('#today').textContent = now.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-  $('#view').innerHTML = ({ dashboard, monthly, daily, annual, settings, backup })[page]();
-  if (page === 'dashboard' || page === 'annual') drawCharts();
-}
-function go(p) {
-  if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); // valide la saisie en cours avant de changer de page
-  page = p; $('#sidebar').classList.remove('open'); render(); window.scrollTo(0, 0);
-}
-/* Android : la barre du bas se cache pendant la saisie (clavier ouvert), sinon elle flotte au-dessus du clavier et masque les champs */
-const isField = e => e.target && /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName);
-document.addEventListener('focusin', e => { if (isField(e)) document.body.classList.add('kb'); });
-document.addEventListener('focusout', () => setTimeout(() => { if (!document.activeElement || !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)) document.body.classList.remove('kb'); }, 150));
-$('#schoolSel').onchange = e => switchSchool(e.target.value);
-$('#yearSel').onchange = e => { Y = +e.target.value; render(); };
-$('#menuBtn').onclick = () => $('#sidebar').classList.toggle('open');
-function moveMonth(d) { M += d; if (M < 0) { M = 11; Y--; } if (M > 11) { M = 0; Y++; } render(); }
+/* ===== Entretien : échéances & alertes ===== */
+const RT=['Assurance','Vignette','Contrôle technique','Pneus','Plaquettes de frein','Filtre à air','Batterie','Courroie de distribution','Révision générale'];
+const addM=(d,n)=>{const x=new Date(d+'T12:00:00'),dd=x.getDate();x.setDate(1);x.setMonth(x.getMonth()+n);x.setDate(Math.min(dd,new Date(x.getFullYear(),x.getMonth()+1,0).getDate()));return iso(x)};
+const dayDiff=(a,b)=>Math.round((new Date(a+'T12:00:00')-new Date(b+'T12:00:00'))/864e5);
+function remStat(r){const t=today(),cur=lastOdo(),nd=r.mo>0&&r.date?addM(r.date,r.mo):null,nk=r.km>0&&r.odo!=null?r.odo+r.km:null,dd=nd?dayDiff(nd,t):null,kr=nk!=null&&cur!=null?nk-cur:null,
+    late=(dd!=null&&dd<0)||(kr!=null&&kr<0),soon=!late&&((dd!=null&&dd<=30)||(kr!=null&&kr<=D.s.warn));
+  return{nd,nk,dd,kr,c:late?'danger':soon?'warning':'success',lbl:late?'En retard':soon?'Bientôt dû':'À jour',rank:late?0:soon?1:2}}
+function remBnr(){const l=(D.rem||[]).map(r=>({r,s:remStat(r)})).filter(x=>x.s.rank<2).sort((a,b)=>a.s.rank-b.s.rank);if(!l.length)return'';
+  return`<div class="alert alert-${l[0].s.rank==0?'danger':'warning'} py-2 small">Entretien : ${l.slice(0,4).map(x=>`<b>${esc(x.r.name)}</b> (${x.s.lbl.toLowerCase()})`).join(', ')}${l.length>4?' …':''}. <a href="#" onclick="go('mnt');return false">Voir</a></div>`}
 
-/* ---------- Pages ---------- */
-const kpi2 = (l, v, d, c = '') => `<div class="col-6 col-lg-4"><div class="cardx kpi ${c}"><small>${l}</small><b>${v}</b><small>${d}</small></div></div>`;
-const kpi = (l, v, c = '') => `<div class="col-6 col-lg-4"><div class="cardx kpi ${c}"><small>${l}</small><b>${v}</b></div></div>`;
-const recentRows = l => l.map(s => `<tr><td>${s.date.split('-').reverse().join('/')}</td><td>${wd(s.date)}</td><td>${fmtH(s.hours)}</td><td>${fmt(inc(s))} DH</td></tr>`).join('');
+/* ===== Budgets mensuels par catégorie ===== */
+function budRows(){const k=today().slice(0,7),cs=catSum(D.exp,[k+'-01',k+'-31']),b=D.s.bud||{};
+  return Object.keys(b).filter(c=>b[c]>0&&D.s.ce.includes(c)).map(c=>{const s=cs[c]||0,p=s/b[c]*100;return{c,b:b[c],s,p,cl:p>=100?'danger':p>=80?'warning':'success'}})}
+function budBnr(){const o=budRows().filter(x=>x.p>=100);return o.length?`<div class="alert alert-danger py-2 small">Budget dépassé ce mois : ${o.slice(0,4).map(x=>`<b>${esc(x.c)}</b> (${Math.round(x.p)} %)`).join(', ')}. <a href="#" onclick="go('stat');return false">Détails</a></div>`:''}
+function budCard(){const l=budRows();if(!l.length)return'';
+  return`<div class="card p-3 mb-3"><b class="mb-2"><i class="fa-solid fa-bullseye"></i> Budgets de ${MN[new Date().getMonth()].toLowerCase()}</b>${l.map(x=>`<div class="mb-2"><div class="d-flex justify-content-between flex-wrap small"><span>${esc(x.c)}</span><span>${fm(x.s)} / ${fm(x.b)} <b class="text-${x.cl}">${Math.round(x.p)} %</b></span></div><div class="progress" style="height:8px"><div class="progress-bar bg-${x.cl}" style="width:${Math.min(100,x.p)}%"></div></div></div>`).join('')}</div>`}
+const budF=()=>`<h2 class="sec">Budgets mensuels par catégorie de dépenses</h2><p class="small text-muted">Laissez vide pour ne pas suivre une catégorie. La barre passe à l'orange dès 80 % et une alerte s'affiche à 100 % (tableau de bord et saisie du jour).</p><div class="row g-2">${D.s.ce.map(c=>`<div class="col-md-3 col-6"><label class="form-label small">${esc(c)} (${esc(D.s.cur)}/mois)</label><input class="form-control" type="number" step="any" min="0" inputmode="decimal" data-bud="${esc(c)}" value="${D.s.bud&&D.s.bud[c]>0?D.s.bud[c]:''}"></div>`).join('')}</div>`;
+function bnr(){return remBnr()+budBnr()+bnrBak()}
 
-function dashboard() {
-  const cur = sum(byMonth(Y, M)), yr = sum(mine().filter(s => yearOf(s) === Y));
-  const recent = [...mine()].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6);
-  return `<h4 class="mb-3">Tableau de bord — ${Y}</h4>${missingCard()}${todayCard()}<div class="row g-3 mb-3">
-    ${kpi('Revenu du mois (' + MOIS[M] + ')', fmt(cur.i) + ' DH', 'tq')}${kpi('Heures du mois', fmtH(cur.h))}
-    ${kpi('Moyenne d\'heures / jour', fmtH(cur.d ? cur.h / cur.d : 0))}${kpi('Jours travaillés', cur.d || '-')}
-    ${kpi('Revenu annuel', fmt(yr.i) + ' DH', 'gold')}${kpi('Reste à encaisser', fmt(due(Y)) + ' DH', 'tq')}
-    ${offKpi('Jours non comptés (' + MOIS[M] + ')', Y + '-' + pad(M + 1))}${offKpi('Jours non comptés (' + Y + ')', String(Y))}</div>
-    <div class="row g-3 mb-3"><div class="col-lg-6"><div class="cardx"><canvas id="c1"></canvas></div></div>
-    <div class="col-lg-6"><div class="cardx"><canvas id="c2"></canvas></div></div></div>
-    <div class="cardx"><h6>Séances récentes</h6><div class="table-responsive"><table class="table table-striped"><thead><tr><th>Date</th><th>Jour</th><th>Heures</th><th>Revenu</th></tr></thead><tbody>${recentRows(recent) || '<tr><td colspan="4" class="text-muted">Aucune séance enregistrée.</td></tr>'}</tbody></table></div></div>`;
-}
+/* ===== Coût total au km + projection de fin de saison ===== */
+const CG={Carburant:['carburant'],Entretien:['entretien','vidange'],Assurance:['assurance']};
+function costStat(){const r=SR(),km=T(r).km,ex=D.exp.filter(x=>inR(x.date,r)),g=n=>ex.filter(x=>CG[n].includes(norm(x.cat))).reduce((s,x)=>s+x.amt,0),c={Carburant:g('Carburant'),Entretien:g('Entretien'),Assurance:g('Assurance')},tot=c.Carburant+c.Entretien+c.Assurance;
+  const mk=mkeys(),a=new Date(mk[0].k+'-01T12:00:00'),b=new Date(+mk[mk.length-1].k.slice(0,4),+mk[mk.length-1].k.slice(5,7),0,12),n=new Date(today()+'T12:00:00'),total=Math.round((b-a)/864e5)+1,el=Math.min(total,Math.max(0,Math.round((n-a)/864e5)+1));
+  const live=el>0&&el<total&&km>0,f=live?total/el:1,pk=km*f,pc={Carburant:c.Carburant*f,Entretien:c.Entretien*f,Assurance:c.Assurance},pt=pc.Carburant+pc.Entretien+pc.Assurance;
+  return{km,c,tot,cpk:km?tot/km:null,live,el,total,pk,pc,pt,pcpk:pk?pt/pk:null}}
+function costCard(){const s=costStat(),pk=v=>s.km?fn(v/s.km,' DH/km'):'-',pp=v=>s.pk?fn(v/s.pk,' DH/km'):'-',
+  row=(l,k)=>`<tr><td>${l}</td><td class="num">${fm(s.c[k])}</td><td class="num">${pk(s.c[k])}</td>${s.live?`<td class="num">${fm(s.pc[k])}</td><td class="num">${pp(s.pc[k])}</td>`:''}</tr>`;
+  return`<div class="card p-3 mb-3"><b class="mb-2"><i class="fa-solid fa-coins"></i> Coût total au km — ${slabel(sy())}</b>
+  <div class="row g-3 mb-2">${kp('Kilométrage',fn(s.km,' km'))}${kp('Coût total',fm(s.tot))}${kp('Coût au km',s.cpk==null?'-':fn(s.cpk,' DH/km'))}${s.live?kp('Km projetés (fin de saison)',fn(s.pk,' km'))+kp('Coût projeté (fin de saison)',fm(s.pt))+kp('Coût au km projeté',s.pcpk==null?'-':fn(s.pcpk,' DH/km')):''}</div>
+  <div class="table-responsive"><table class="table table-sm mb-1"><thead><tr><th>Poste</th><th class="num">Dépensé</th><th class="num">${esc(D.s.cur)}/km</th>${s.live?'<th class="num">Projeté</th><th class="num">'+esc(D.s.cur)+'/km proj.</th>':''}</tr></thead><tbody>${row('Carburant','Carburant')}${row('Entretien et vidange','Entretien')}${row('Assurance','Assurance')}</tbody>
+  <tfoot><tr class="fw-bold"><td>Total</td><td class="num">${fm(s.tot)}</td><td class="num">${pk(s.tot)}</td>${s.live?`<td class="num">${fm(s.pt)}</td><td class="num">${pp(s.pt)}</td>`:''}</tr></tfoot></table></div>
+  <div class="small text-muted">Postes : catégories « Carburant », « Entretien » + « Vidange » et « Assurance ». ${s.live?`Projection : le rythme observé sur ${s.el} jours est prolongé jusqu'à la fin de la saison (${s.total} jours) pour les km, le carburant et l'entretien ; l'assurance n'est pas extrapolée (elle se paie par versements).`:'La projection s\'affiche pendant la saison en cours, dès qu\'un kilométrage est enregistré.'}</div></div>`}
 
-function monthly() {
-  const l = byMonth(Y, M), t = sum(l), n = dim(Y, M), p = db.pay[payKey(Y, M)]; let rows = ''; const miss = new Set(missingDays(db.current).map(x => x.date)); // jours prévus mais non saisis
-  for (let d = 1; d <= n; d++) {
-    const dt = iso(Y, M, d), s = mine().find(x => x.date === dt), w = wd(dt), o = offOf(dt), plan = planOf(dt);
-    rows += `<tr class="${w === 'Dimanche' || w === 'Samedi' ? 'we' : ''} ${miss.has(dt) ? 'table-warning' : ''}"><td>${pad(d)}${miss.has(dt) ? ' <i class="fa-solid fa-bell text-warning" title="Prévu à l\'emploi du temps, non saisi"></i>' : ''}</td><td>${w}</td>
-      <td><input type="number" min="0" max="24" step="0.25" class="form-control form-control-sm w-auto" value="${s ? s.hours : ''}" placeholder="${plan || ''}" ${o ? 'disabled' : ''} onchange="setSession('${dt}',this.value)"></td>
-      <td><select class="form-select form-select-sm w-auto" onchange="setOff('${dt}',this.value)"><option value="">Travail</option><option value="ferie" ${o && o.type === 'ferie' ? 'selected' : ''}>Férié</option>${isEcole(sch()) || (o && o.type === 'vacances') ? `<option value="vacances" ${o && o.type === 'vacances' ? 'selected' : ''}>Vacances</option>` : ''}<option value="absent" ${o && o.type === 'absent' ? 'selected' : ''}>Absent</option></select></td>
-      <td>${s ? fmt(s.rate) : '-'}</td><td>${s ? fmt(inc(s)) : '-'}</td></tr>`;
-  }
-  const pay = p && p.paid
-    ? `<span class="badge bg-success">Payé le ${p.date.split('-').reverse().join('/')} — ${fmt(p.amount)} DH</span><button class="btn btn-sm btn-outline-secondary" onclick="setPay(false)">Annuler</button>`
-    : `<span class="badge bg-warning text-dark">Non payé</span><button class="btn btn-sm btn-tq" onclick="setPay(true)" ${t.i ? '' : 'disabled'}>Marquer comme payé</button>`;
-  return `<div class="d-flex align-items-center gap-2 mb-3 flex-wrap"><button class="btn btn-light" onclick="moveMonth(-1)"><i class="fa-solid fa-chevron-left"></i></button>
-    <h4 class="m-0">${MOIS[M]} ${Y}</h4><button class="btn btn-light" onclick="moveMonth(1)"><i class="fa-solid fa-chevron-right"></i></button>
-    <div class="ms-auto d-flex gap-2 flex-wrap"><button class="btn btn-gold btn-sm" onclick="fillMonth()"><i class="fa-solid fa-wand-magic-sparkles"></i> Remplir le mois</button><button class="btn btn-tq btn-sm" onclick="xlsMonth()"><i class="fa-solid fa-file-excel"></i> Excel</button><button class="btn btn-outline-secondary btn-sm" onclick="pdfMonth()"><i class="fa-solid fa-file-pdf"></i> PDF</button></div></div>
-    <div class="row g-3 mb-3">${kpi('Heures totales', fmtH(t.h))}${kpi('Revenu mensuel', fmt(t.i) + ' DH', 'tq')}${kpi('Jours travaillés', t.d || '-')}${kpi('Revenu moyen / jour', fmt(t.d ? t.i / t.d : 0) + ' DH', 'gold')}${offKpi('Jours non comptés', Y + '-' + pad(M + 1))}</div>
-    <div class="cardx mb-3 d-flex flex-wrap align-items-center gap-2"><b>Paiement de ${MOIS[M]}</b>${pay}</div>
-    <div class="cardx"><div class="table-responsive"><table class="table table-striped align-middle"><thead><tr><th>N°</th><th>Jour</th><th>Heures</th><th>Statut</th><th>Taux (DH)</th><th>Revenu (DH)</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
-}
+/* ===== Prix du litre : suivi dans le temps vs prix des paramètres ===== */
+function pstat(){const a=srt(D.fuel.filter(f=>f.ppl>0)),l=a[0],L=D.fuel.reduce((s,f)=>s+(f.liters||0),0),A=D.fuel.reduce((s,f)=>s+(f.amt||0),0),ps=a.map(f=>f.ppl),ref=D.s.price;
+  return{l,ref,avg:L?A/L:null,min:ps.length?Math.min(...ps):null,max:ps.length?Math.max(...ps):null,d:l?l.ppl-ref:null,dp:l&&ref?(l.ppl-ref)/ref*100:null}}
+const dp=r=>{if(!r.ppl||!D.s.price)return'';const d=r.ppl-D.s.price;return Math.abs(d)<0.005?'':` <small class="${d>0?'text-danger':'text-success'}">${d>0?'▲':'▼'} ${nf.format(Math.abs(d))}</small>`};
+function prRow(){const p=pstat(),c=p.d==null?'':p.d>0.004?'danger':p.d<-0.004?'success':'',sg=v=>(v>0?'+':'')+nf.format(v);
+  return`<div class="row g-3 mb-3">${kp('Prix paramétré',fn(p.ref,' DH/L'))}${kp('Dernier prix payé',p.l?fn(p.l.ppl,' DH/L'):'-')}${kp('Écart vs paramétré',p.d==null?'-':sg(p.d)+' '+D.s.cur+' ('+sg(p.dp)+' %)',c)}${kp('Prix moyen payé (pondéré)',p.avg==null?'-':fn(p.avg,' DH/L'))}${kp('Plus bas / plus haut',p.min==null?'-':fn(p.min)+' / '+fn(p.max))}</div>${p.l&&Math.abs(p.d)>=0.005?`<div class="mb-3"><button class="btn btn-sm btn-outline-dark" onclick="priceRef()">Utiliser le dernier prix (${fn(p.l.ppl)} ${esc(D.s.cur)}/L) comme prix paramétré</button></div>`:''}`}
+function priceRef(){const p=pstat();if(!p.l)return;D.s.price=+p.l.ppl.toFixed(2);save();render();toast('Prix paramétré mis à jour : '+fn(D.s.price,' DH/L'))}
 
-function daily() {
-  const l = byMonth(Y, M);
-  const rows = l.map(s => `<tr><td>${s.date.split('-').reverse().join('/')}</td><td>${wd(s.date)}</td>
-    <td><input type="number" min="0" max="24" step="0.25" class="form-control form-control-sm" value="${s.hours}" onchange="setSession('${s.date}',this.value)"></td>
-    <td><input type="number" min="0" step="0.5" class="form-control form-control-sm" value="${s.rate}" onchange="setSession('${s.date}',${s.hours},undefined,parseFloat(this.value)||${s.rate})"></td>
-    <td>${fmt(inc(s))}</td><td><input class="form-control form-control-sm" value="${esc(s.notes)}" onchange="setSession('${s.date}',${s.hours},this.value)"></td>
-    <td><button class="btn btn-sm btn-outline-danger" onclick="delS('${s.date}')"><i class="fa-solid fa-trash"></i></button></td></tr>`).join('');
-  const opts = Array.from({ length: dim(Y, M) }, (_, i) => `<option value="${iso(Y, M, i + 1)}">${wd(iso(Y, M, i + 1))} ${i + 1}</option>`).join('');
-  return `<div class="d-flex align-items-center gap-2 mb-3"><button class="btn btn-light" onclick="moveMonth(-1)"><i class="fa-solid fa-chevron-left"></i></button><h4 class="m-0">Heures — ${MOIS[M]} ${Y}</h4><button class="btn btn-light" onclick="moveMonth(1)"><i class="fa-solid fa-chevron-right"></i></button></div>
-    <div class="cardx mb-3"><div class="row g-2 align-items-end"><div class="col-6 col-md-3"><label class="small">Jour</label><select id="nd" class="form-select">${opts}</select></div>
-    <div class="col-6 col-md-2"><label class="small">Heures</label><input id="nh" type="number" min="0" max="24" step="0.25" class="form-control"></div>
-    <div class="col-12 col-md-5"><label class="small">Notes</label><input id="nn" class="form-control"></div>
-    <div class="col-12 col-md-2"><button class="btn btn-tq w-100" onclick="addS()">Enregistrer</button></div></div>
-    <small class="text-muted">Une seule séance par date : saisir une date existante met à jour ses heures. Taux appliqué : ${fmt(sch().rate)} DH/h.</small></div>
-    <div class="cardx"><div class="table-responsive"><table class="table table-striped align-middle"><thead><tr><th>Date</th><th>Jour</th><th>Heures</th><th>Taux</th><th>Revenu</th><th>Notes</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="7" class="text-muted">Aucune séance ce mois-ci.</td></tr>'}</tbody></table></div></div>`;
-}
-function addS() { const h = $('#nh').value; if (!(parseFloat(h) > 0)) return toast('Saisissez un nombre d\'heures valide'); setSession($('#nd').value, h, $('#nn').value); toast('Séance enregistrée'); }
-function delS(d) { if (confirm('Supprimer cette séance ?')) setSession(d, 0); }
+/* ===== Navigation du bas (téléphone) + tableaux en cartes ===== */
+const BN=[['sai','Saisie','pen-to-square'],['dash','Bord','gauge-high'],['fuel','Carburant','gas-pump'],['mnt','Entretien','screwdriver-wrench']];
+function bnav(){return BN.map(n=>`<button type="button" class="${n[0]==V?'on':''}" onclick="go('${n[0]}')"><i class="fa-solid fa-${n[2]}"></i><span>${n[1]}</span></button>`).join('')+`<button type="button" class="${BN.some(n=>n[0]==V)?'':'on'}" onclick="document.getElementById('side').classList.toggle('open')" aria-label="Plus de pages"><i class="fa-solid fa-ellipsis"></i><span>Plus</span></button>`}
+function cardLabels(){document.querySelectorAll('table.table-cards').forEach(t=>{const h=[...t.querySelectorAll('thead th')].map(x=>x.textContent.trim());
+  t.querySelectorAll('tbody tr,tfoot tr').forEach(r=>[...r.children].forEach((c,i)=>{if(h[i]&&!(i==0&&r.parentNode.tagName=='TFOOT'))c.setAttribute('data-label',h[i])}))})}
 
-function annual() {
-  const t = monthTotals(Y), tot = sum(mine().filter(s => yearOf(s) === Y)), act = t.map((x, i) => ({ ...x, m: i })).filter(x => x.i > 0);
-  const hi = act.length ? act.reduce((a, b) => b.i > a.i ? b : a) : null, lo = act.length ? act.reduce((a, b) => b.i < a.i ? b : a) : null;
-  return `<div class="d-flex align-items-center mb-3"><h4 class="m-0">Rapport annuel ${Y}</h4><div class="ms-auto d-flex gap-2"><button class="btn btn-tq btn-sm" onclick="xlsYear()"><i class="fa-solid fa-file-excel"></i> Excel</button><button class="btn btn-gold btn-sm" onclick="pdfYear()"><i class="fa-solid fa-file-pdf"></i> PDF</button></div></div>
-    <div class="row g-3 mb-3">${kpi('Revenu annuel', fmt(tot.i) + ' DH', 'gold')}${kpi('Heures annuelles', fmtH(tot.h))}${kpi('Revenu mensuel moyen', fmt(act.length ? tot.i / act.length : 0) + ' DH')}
-    ${kpi('Meilleur mois', hi ? MOIS[hi.m] + ' (' + fmt(hi.i) + ')' : '-', 'tq')}${kpi('Mois le plus faible', lo ? MOIS[lo.m] + ' (' + fmt(lo.i) + ')' : '-')}${kpi('Reste à encaisser', fmt(due(Y)) + ' DH', 'gold')}${offKpi('Jours non comptés (' + Y + ')', String(Y))}</div>
-    <div class="cardx mb-3"><canvas id="c1"></canvas></div>
-    <div class="cardx"><div class="table-responsive"><table class="table table-striped"><thead><tr><th>Mois</th><th>Jours</th><th>Heures</th><th>Revenu (DH)</th><th>Paiement</th><th>Non comptés</th></tr></thead><tbody>${t.map((x, i) => `<tr><td>${MOIS[i]}</td><td>${x.d || '-'}</td><td>${fmtH(x.h)}</td><td>${fmt(x.i)}</td><td>${x.i ? (paidOf(Y, i) ? '<span class="badge bg-success">Payé</span>' : '<span class="badge bg-warning text-dark">Non payé</span>') : '-'}</td><td>${offCell(Y + '-' + pad(i + 1))}</td></tr>`).join('')}
-    <tr class="fw-bold"><td>Total</td><td>${tot.d || '-'}</td><td>${fmtH(tot.h)}</td><td>${fmt(tot.i)}</td><td>Reste : ${fmt(due(Y))}</td><td>${offCell(String(Y))}</td></tr></tbody></table></div></div>`;
-}
+/* ===== Navigation ===== */
+const NAV=[['sai','Saisie du jour','pen-to-square'],['dash','Tableau de bord','gauge-high'],['fuel','Carburant','gas-pump'],['oil','Vidange','oil-can'],['mnt','Entretien','screwdriver-wrench'],['stat','Statistiques','chart-column'],['hkm','Historique km','road'],['hexp','Historique dépenses','wallet'],['hrev','Historique recettes','sack-dollar'],['imp','Importer des données','file-import'],['rep','Rapports & exports','file-export'],['bak','Sauvegarde','cloud-arrow-up'],['stu','Élèves','user-graduate'],['veh','Véhicules','car'],['set','Paramètres','gear'],['ins','Installer l\'app','download']];
+function go(v){V=v;$('#side').classList.remove('open');render();scrollTo(0,0)}
+function render(){CYC=null;Object.values(CH).forEach(c=>c.destroy());for(const k in CH)delete CH[k];
+  $('#nav').innerHTML=NAV.map(n=>`<a class="${n[0]==V?'on':''}" onclick="go('${n[0]}')"><i class="fa-solid fa-${n[2]}"></i>${n[1]}</a>`).join('')+(typeof DIP!='undefined'&&DIP&&!standalone()?'<a onclick="doInstall()" style="background:rgba(233,162,59,.18);color:#e9a23b"><i class="fa-solid fa-download"></i>Installer l\'application</a>':'');
+  $('#vsel').innerHTML=vopts();syncIcon();$('#bnav').innerHTML=bnav();$('#ttl').textContent=NAV.find(n=>n[0]==V)[1];AF=null;$('#main').innerHTML=VW[V]();cardLabels();AF&&AF()}
 
-function settings() {
-  const s = sch();
-  return `<h4 class="mb-3">Paramètres</h4>
-    <div class="cardx mb-3"><h6>Mes écoles</h6><div class="d-flex flex-wrap gap-2 mb-2">${db.schools.map(x => `<button class="btn btn-sm ${x.id === db.current ? 'btn-tq' : 'btn-outline-secondary'}" onclick="switchSchool('${x.id}')">${esc(x.name)}</button>`).join('')}
-    <button class="btn btn-sm btn-gold" onclick="addSchool()"><i class="fa-solid fa-plus"></i> Ajouter une école</button></div>
-    <small class="text-muted">Chaque école a ses propres séances, son taux horaire et ses rapports. Changez d'école avec la liste en haut de l'écran.</small></div>
-    <div class="cardx"><h6>École sélectionnée</h6><div class="row g-3">
-    <div class="col-md-6"><label>Nom de l'école</label><input id="sn" class="form-control" value="${esc(s.name)}"></div>
-    <div class="col-md-3"><label>Taux horaire (DH)</label><input id="sr" type="number" min="0" step="0.5" class="form-control" value="${s.rate}"></div>
-    <div class="col-md-3"><label>Année financière</label><input id="sf" type="number" class="form-control" value="${db.settings.fy}"></div>
-    <div class="col-md-6"><label>Type</label><select id="sk" class="form-select"><option value="ecole" ${isEcole(s) ? 'selected' : ''}>École (accepte les vacances)</option><option value="cours" ${isEcole(s) ? '' : 'selected'}>Cours particulier (pas de vacances)</option></select></div>
-    <div class="col-md-6"><label>Logo (PDF et Excel)</label><div class="d-flex align-items-center gap-2 flex-wrap"><img id="logoPrev" ${s.logo ? `src="${s.logo}"` : 'style="display:none"'} style="max-height:44px;max-width:120px" alt="logo">
-      <label class="btn btn-outline-secondary btn-sm m-0"><i class="fa-solid fa-image"></i> Choisir une image<input type="file" accept="image/*" hidden onchange="setLogo(this.files[0]);this.value=''"></label>
-      <button id="logoDel" class="btn btn-sm btn-outline-danger" ${s.logo ? '' : 'style="display:none"'} onclick="delLogo()">Retirer</button></div></div>
-    <div class="col-12"><label>Emploi du temps (heures par jour de la semaine)</label><div class="row g-2">${[1, 2, 3, 4, 5, 6, 0].map(i => `<div class="col-3 col-md"><small>${JOURS[i].slice(0, 3)}</small><input type="number" min="0" max="24" step="0.25" class="form-control form-control-sm sch" data-d="${i}" value="${(s.sched || {})[i] || ''}"></div>`).join('')}</div></div>
-    <div class="col-12"><label>Notes</label><textarea id="sx" class="form-control">${esc(s.notes)}</textarea></div>
-    <div class="col-12 d-flex gap-2 flex-wrap"><button class="btn btn-tq" onclick="saveSet(false)">Enregistrer</button>
-    <button class="btn btn-gold" onclick="saveSet(true)">Enregistrer et appliquer le taux aux séances passées</button>
-    <button class="btn btn-outline-danger ms-auto" onclick="delSchool()">Supprimer cette école</button></div></div>
-    <small class="text-muted d-block mt-2">Quand vous changez le taux, l'application demande s'il s'applique aussi aux séances déjà saisies ou seulement aux nouvelles (l'historique garde alors son taux d'origine).</small></div>${vacancesCard()}${rappelCard()}`;
-}
-// Question posée quand le taux change alors que des séances existent déjà : nouvelles seulement / aussi les anciennes / annuler
-function askRate(oldR, newR, n) {
-  return new Promise(res => {
-    const el = document.createElement('div');
-    el.className = 'modal fade'; el.tabIndex = -1;
-    el.innerHTML = `<div class="modal-dialog modal-dialog-centered"><div class="modal-content">
-      <div class="modal-header"><h6 class="modal-title m-0">Nouveau taux horaire</h6></div>
-      <div class="modal-body">Le taux passe de <b>${esc(String(oldR))}</b> à <b>${esc(String(newR))}</b> DH.<br>Faut-il l'appliquer aussi aux <b>${n}</b> séance(s) déjà saisie(s) ?</div>
-      <div class="modal-footer flex-column align-items-stretch gap-2 m-0">
-        <button type="button" class="btn btn-tq" data-a="new">Seulement les nouvelles séances</button>
-        <button type="button" class="btn btn-gold" data-a="all">Aussi les séances déjà saisies</button>
-        <button type="button" class="btn btn-outline-secondary" data-a="cancel">Annuler</button></div></div></div>`;
-    document.body.appendChild(el);
-    const m = new bootstrap.Modal(el, { backdrop: 'static', keyboard: false });
-    let ans = 'cancel';
-    el.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) { ans = b.dataset.a; m.hide(); } });
-    el.addEventListener('hidden.bs.modal', () => { el.remove(); res(ans); });
-    m.show();
-  });
-}
-async function saveSet(all) {
-  const r = parseFloat($('#sr').value), f = parseInt($('#sf').value);
-  if (!(r >= 0) || !(f > 1990)) return toast('Valeurs invalides');
-  if (all && !confirm('Modifier le taux de TOUTES les séances de cette école ?')) return;
-  const s = sch();
-  if (!all && r !== s.rate) { // le taux change : on demande ce qu'il faut faire des séances déjà saisies
-    const n = mine().filter(x => x.rate !== r).length;
-    if (n) { const a = await askRate(s.rate, r, n); if (a === 'cancel') return; all = a === 'all'; }
-  }
-  const kind = $('#sk') && $('#sk').value === 'cours' ? 'cours' : 'ecole'; // un cours particulier n'a pas de vacances
-  if (kind === 'cours' && db.off.some(o => o.school === s.id && o.type === 'vacances')) {
-    if (!confirm("Un cours particulier n'a pas de vacances : supprimer les jours « Vacances » déjà enregistrés pour cette école ?")) return;
-    db.off = db.off.filter(o => !(o.school === s.id && o.type === 'vacances'));
-  }
-  s.kind = kind;
-  s.name = $('#sn').value.trim() || s.name; s.rate = r; s.notes = $('#sx').value; db.settings.fy = f;
-  s.sched = {}; document.querySelectorAll('.sch').forEach(i => { const h = parseFloat(i.value); if (h > 0) s.sched[i.dataset.d] = h; });
-  if (all) mine().forEach(x => x.rate = r);
-  save(); render(); toast('Paramètres enregistrés');
-}
-function switchSchool(id) { db.current = id; save(); render(); toast('École : ' + sch().name); }
-function addSchool() {
-  const name = (prompt('Nom de la nouvelle école :') || '').trim(); if (!name) return;
-  const rate = parseFloat(prompt('Taux horaire (DH) :', sch().rate));
-  db.schools.push({ id: uid(), name, rate: rate >= 0 ? rate : 100, notes: '' });
-  db.current = db.schools[db.schools.length - 1].id; save(); render(); toast('École ajoutée : ' + name);
-}
-function delSchool() {
-  if (db.schools.length < 2) return toast('Il faut garder au moins une école');
-  const s = sch(), n = mine().length;
-  if (!confirm(`Supprimer « ${s.name} » et ses ${n} séance(s) ?`)) return;
-  if (n && !confirm('Dernière confirmation : ces séances seront perdues (pensez à une sauvegarde JSON).')) return;
-  db.sessions = db.sessions.filter(x => x.school !== s.id); db.schools = db.schools.filter(x => x.id !== s.id);
-  db.off = db.off.filter(x => x.school !== s.id); Object.keys(db.pay).forEach(k => { if (k.startsWith(s.id + '|')) delete db.pay[k]; });
-  db.current = db.schools[0].id; save(); render(); toast('École supprimée');
-}
+/* ===== Saisie quotidienne ===== */
+const X={date:today(),odo:null,xl:[{cat:'',desc:'',amt:''}],rl:[{cat:'',desc:'',amt:''}]};
+function kmInfo(){const d=X.date,ex=D.km.find(r=>r.date==d),v=X.odo===null?(ex?ex.odo:null):(X.odo===''?null:num(X.odo)),prev=srt(D.km.filter(r=>r.date<d))[0],dist=v!=null&&!isNaN(v)&&prev?v-prev.odo:null,rows=kmRows().filter(r=>r.date!=d),ym=d.slice(0,7),add=dist>0?dist:0;
+  return{prev:prev?prev.odo:null,cur:v,dist,m:rows.filter(r=>r.date.slice(0,7)==ym).reduce((s,r)=>s+r.dist,0)+add,t:rows.reduce((s,r)=>s+r.dist,0)+add}}
+function kmLive(){const k=kmInfo(),c=(l,v,x='')=>`<div class="col-md-2 col-6"><div class="small text-muted">${l}</div><b class="${x}">${v}</b></div>`;
+  return`<div class="row g-2 mt-1">${c('Relevé précédent',fn(k.prev,' km'))}${c('Compteur actuel',fn(k.cur,' km'))}${c('Distance du jour',k.dist==null?'-':fn(k.dist,' km'),k.dist<0?'text-danger':'')}${c('Distance du mois',fn(k.m,' km'))}${c('Total depuis le début',fn(k.t,' km'))}</div>${k.dist<0?'<div class="text-danger small mt-1">Le compteur est inférieur au relevé précédent.</div>':''}`}
+const updKm=()=>{const e=$('#kmlive');if(e)e.innerHTML=kmLive();const g=$('#gaugebox');if(g)g.innerHTML=gauge(kmInfo().cur)};
+function xrows(k){const cs=k=='xl'?D.s.ce:D.s.cr;return X[k].map((r,i)=>`<div class="row g-2 mb-2"><div class="col-md-3 col-6"><select class="form-select" onchange="X.${k}[${i}].cat=this.value${k=='rl'?';render()':''}">${cs.map(c=>`<option ${c==(r.cat||cs[0])?'selected':''}>${esc(c)}</option>`).join('')}</select></div><div class="col-md-5 col-12">${descCtl(k,i,r)}</div><div class="col-md-3 col-8"><input class="form-control" type="number" step="any" inputmode="decimal" placeholder="Montant (${esc(D.s.cur)})" value="${esc(r.amt)}" oninput="X.${k}[${i}].amt=this.value;X.${k}[${i}].amtAuto=false"></div><div class="col-md-1 col-4"><button class="btn btn-light" title="Retirer" onclick="X.${k}.splice(${i},1);if(!X.${k}.length)X.${k}.push({cat:'',desc:'',amt:''});render()">×</button></div></div>`).join('')}
+function saiSave(){const d=X.date;if(!d)return toast('Date requise',1);
+  const odo=X.odo===''||X.odo==null?null:num(X.odo),ex=D.km.find(r=>r.date==d);
+  if(X.odo!==null&&X.odo!==''&&(isNaN(odo)||odo<0))return toast('Compteur invalide',1);
+  if(odo!=null&&(!ex||ex.odo!=odo)){const er=kmCheck(d,odo,ex&&ex.id);if(er)return toast(er,1)}
+  const L=(k,cs)=>X[k].filter(r=>String(r.amt).trim()!=='').map(r=>({desc:r.desc.trim(),cat:r.cat||cs[0],amt:num(r.amt)})),xs=L('xl',D.s.ce),rs=L('rl',D.s.cr);
+  if([...xs,...rs].some(r=>isNaN(r.amt)||r.amt<=0))return toast('Montant invalide',1);
+  if(odo==null&&!xs.length&&!rs.length)return toast('Rien à enregistrer',1);
+  if(odo!=null){ex?ex.odo=odo:D.km.push({id:uid(),date:d,odo})}
+  xs.forEach(r=>D.exp.push({id:uid(),date:d,note:'',...r}));rs.forEach(r=>D.rev.push({id:uid(),date:d,note:'',...r}));
+  const nn=[...new Set(rs.filter(r=>isCours(r.cat)&&r.desc&&r.desc.length<=40&&!stuAll().some(x=>norm(x)==norm(r.desc))).map(r=>r.desc))],np={};rs.forEach(r=>{if(nn.includes(r.desc)&&np[r.desc]==null)np[r.desc]=r.amt});
+  X.odo=null;X.xl=[{cat:'',desc:'',amt:''}];X.rl=[{cat:'',desc:'',amt:''}];save();render();toast('Journée enregistrée',0,nn.length?{l:'Ajouter '+(nn.length==1?'« '+nn[0]+' » ('+nf.format(np[nn[0]])+' '+D.s.cur+')':nn.length+' noms')+' aux élèves',f:()=>setStu([...stuAll(),...nn],Object.assign({},D.s.stprice||{},np))}:undefined)}
+const VW_sai=()=>{const ex=D.km.find(r=>r.date==X.date),ov=X.odo===null?(ex?ex.odo:''):X.odo;
+  return`${bnr()}<div class="card p-3 mb-3"><div class="row g-2 align-items-end"><div class="col-md-3 col-6"><label class="form-label small">Date</label><input type="date" class="form-control" value="${X.date}" onchange="X.date=this.value;X.odo=null;render()"></div></div></div>
+  <div id="gaugebox">${gauge()}</div><div class="card p-3 mb-3"><b class="mb-2"><i class="fa-solid fa-road"></i> Kilométrage ${ex?'<span class="badge text-bg-info">relevé existant : modification</span>':''}</b><div class="row g-2">${inp('odo','Compteur actuel (km)',ov,'number','col-md-3 col-12','oninput="X.odo=this.value;updKm()"')}</div><div id="kmlive">${kmLive()}</div></div>
+  <div class="card p-3 mb-3"><b class="mb-2"><i class="fa-solid fa-wallet"></i> Dépenses</b>${xrows('xl')}<div><button class="btn btn-sm btn-light" onclick="X.xl.push({cat:'',desc:'',amt:''});render()">+ Ajouter une dépense</button></div></div>
+  <div class="card p-3 mb-3"><b class="mb-2"><i class="fa-solid fa-sack-dollar"></i> Recettes</b>${xrows('rl')}<div><button class="btn btn-sm btn-light" onclick="X.rl.push({cat:'',desc:'',amt:''});render()">+ Ajouter une recette</button></div></div>
+  <button class="btn btn-acc btn-lg" onclick="saiSave()"><i class="fa-solid fa-check"></i> Enregistrer la journée</button> <span class="small text-muted ms-2">Les sections vides sont ignorées.</span>`};
 
-function backup() {
-  return `<h4 class="mb-3">Sauvegarde et restauration</h4><div class="row g-3"><div class="col-md-6"><div class="cardx"><h6>Exporter (JSON)</h6><button class="btn btn-tq" onclick="exportJSON()">Télécharger la sauvegarde</button></div></div>
-    <div class="col-md-6"><div class="cardx"><h6>Restaurer (fusion)</h6><input type="file" class="form-control mb-2" onchange="importJSON(this.files[0]);this.value=''"><small class="text-muted">Les dates déjà existantes ne sont jamais écrasées ; seules les nouvelles séances sont ajoutées.</small></div></div>
-    <div class="col-12"><div class="cardx"><h6><i class="fa-brands fa-github"></i> Sauvegarde GitHub</h6><div class="row g-2">
-    <div class="col-md-3"><input id="gho" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" class="form-control" placeholder="Utilisateur GitHub" value="${esc(gh.owner)}" onchange="ghCfg()"></div>
-    <div class="col-md-3"><input id="ghr" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" class="form-control" placeholder="Dépôt (privé)" value="${esc(gh.repo)}" onchange="ghCfg()"></div>
-    <div class="col-md-3"><input id="ghp" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" class="form-control" placeholder="Dossier (sauvegardes)" value="${esc(gh.path)}" onchange="ghCfg()"></div>
-    <div class="col-md-3"><input id="ght" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" type="password" class="form-control" placeholder="Jeton d'accès" value="${esc(gh.token)}" onchange="ghCfg()"></div>
-    <div class="col-12 d-flex gap-2 flex-wrap align-items-center"><button class="btn btn-tq" onclick="ghCfg();ghPush()">Envoyer vers GitHub</button><button class="btn btn-gold" onclick="ghCfg();ghPull()">Restaurer depuis GitHub</button>
-    <label class="ms-2"><input type="checkbox" id="gha" ${gh.auto ? 'checked' : ''} onchange="ghCfg()"> Envoi automatique (1 fichier par jour)</label></div>
-    <div class="col-12"><hr class="my-1"><label class="fw-semibold"><input type="checkbox" id="ghs" ${gh.sync ? 'checked' : ''} onchange="ghCfg()"> Synchronisation automatique entre appareils</label>
-    <button class="btn btn-sm btn-tq ms-2" onclick="ghCfg();syncNow()">Synchroniser maintenant</button> <small class="text-muted ms-2" id="syncInfo">${syncInfo()}</small>
-    <small class="text-muted d-block mt-1">Sur chaque téléphone : mêmes identifiants GitHub puis cochez cette case. Les modifications faites hors ligne sont envoyées dès le retour d'internet. Si deux appareils modifient la même chose, la dernière modification est conservée.</small></div>
-    <div class="col-12 d-flex gap-2 flex-wrap align-items-center"><small class="text-muted">Supprimer les sauvegardes de plus de :</small>
-    <button class="btn btn-sm btn-outline-danger" onclick="ghClean(30)">30 jours</button><button class="btn btn-sm btn-outline-danger" onclick="ghClean(60)">60 jours</button><button class="btn btn-sm btn-outline-danger" onclick="ghClean(90)">90 jours</button></div></div>
-    <small class="text-muted d-block mt-2">Chaque envoi crée un nouveau fichier daté ; les anciennes sauvegardes ne sont jamais écrasées. Utilisez un dépôt <b>privé</b> et un jeton à portée limitée à ce dépôt (Contents : lecture/écriture). Le jeton reste sur cet appareil et n'est jamais inclus dans la sauvegarde.</small></div></div>
-    <div class="col-12"><div class="cardx"><h6><i class="fa-solid fa-bolt"></i> Synchronisation Supabase</h6><div class="row g-2">
-    <div class="col-md-6"><input id="sbu" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" class="form-control" placeholder="URL du projet (https://xxxx.supabase.co)" value="${esc(sb.url)}" onchange="sbCfg()"></div>
-    <div class="col-md-6"><input id="sbk" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" type="password" class="form-control" placeholder="Clé « anon » (publique)" value="${esc(sb.key)}" onchange="sbCfg()"></div>
-    <div class="col-md-4"><input id="sbt" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" class="form-control" placeholder="Table (par défaut : sync_state)" value="${esc(sb.table || '')}" onchange="sbCfg()"></div>
-    <div class="col-md-5"><input id="sbe" type="email" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="username" class="form-control" placeholder="E-mail du compte" value="${esc(sb.email)}" onchange="sbCfg()"></div>
-    <div class="col-md-4"><input id="sbp" type="password" autocomplete="current-password" class="form-control" placeholder="Mot de passe (non enregistré)"></div>
-    <div class="col-md-3 d-flex gap-2"><button class="btn btn-tq" onclick="sbLogin()">Se connecter</button>${sb.refresh ? '<button class="btn btn-outline-danger" onclick="sbLogout()">Déconnexion</button>' : ''}</div>
-    <div class="col-12"><label class="fw-semibold"><input type="checkbox" id="sbs" ${sb.sync ? 'checked' : ''} onchange="sbCfg()"> Synchronisation automatique via Supabase</label>
-    <button class="btn btn-sm btn-tq ms-2" onclick="sbCfg();syncNow()">Synchroniser maintenant</button> <small class="text-muted ms-2">${sb.refresh ? 'Connecté : ' + esc(sb.email || '') : 'Non connecté'}</small> <small class="text-muted ms-2" id="rtst">${rtLabel()}</small>
-    <small class="text-muted d-block mt-1">Cette synchronisation peut être active en même temps que celle de GitHub : les deux stockages sont alors tenus à jour et gardent les mêmes données. Mêmes identifiants sur chaque appareil. Vos données déjà présentes sont fusionnées, jamais écrasées.</small></div></div></div></div>
-    <div class="col-12"><div class="cardx"><h6 class="text-danger">Zone dangereuse</h6><button class="btn btn-outline-danger" onclick="wipe()">Effacer toutes les données</button></div></div></div>`;
-}
-/* Enregistre un fichier : feuille de partage sur iPhone/iPad (le téléchargement direct n'y marche pas), téléchargement classique ailleurs */
-async function saveBlob(blob, name) {
-  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  try {
-    const file = new File([blob], name, { type: blob.type });
-    if (ios && navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return; }
-  } catch (e) { if (e.name === 'AbortError') return; }
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
-  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-}
-function exportJSON() {
-  const d = new Date();
-  saveBlob(new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' }), `sauvegarde-heures-${iso(d.getFullYear(), d.getMonth(), d.getDate())}.json`);
-}
-function mergeData(d) {
-  d = migrate(d); if (!d) throw new Error('Fichier de sauvegarde invalide');
-  if (!d.sessions.length && !d.off.length && !Object.keys(d.pay).length) return toast('Cette sauvegarde est vide (0 séance) : choisissez un autre fichier', 7000);
-  let add = 0, same = 0, bad = 0; const diff = [];
-  const s0 = db.schools[0]; // appareil neuf : on remplace l'école vide par défaut par celles de la sauvegarde
-  if (!db.sessions.length && db.schools.length === 1 && s0.name === 'Mon École' && !s0.notes && !Object.keys(s0.sched || {}).length) { db.schools = []; db.current = d.current; }
-  d.schools.forEach(s => { if (!db.schools.some(x => x.id === s.id)) db.schools.push({ id: String(s.id), name: String(s.name || 'École'), rate: +s.rate || 0, notes: String(s.notes || ''), sched: s.sched || {}, kind: s.kind === 'cours' ? 'cours' : 'ecole', ...(typeof s.logo === 'string' && /^data:image\/(png|jpeg);base64,/.test(s.logo) ? { logo: s.logo, logoAR: +s.logoAR || 1 } : {}) }); });
-  d.sessions.forEach(s => {
-    const ok = /^\d{4}-\d{2}-\d{2}$/.test(s.date) && s.hours > 0 && s.hours <= 24 && s.rate >= 0 && db.schools.some(x => x.id === s.school);
-    if (!ok) return bad++;
-    const cur = db.sessions.find(x => x.school === s.school && x.date === s.date);
-    if (!cur) { db.sessions.push({ school: s.school, date: s.date, hours: +s.hours, rate: +s.rate, notes: String(s.notes || '') }); return add++; }
-    if (cur.hours === +s.hours && cur.rate === +s.rate) same++; else diff.push([cur, s]); // jamais d'écrasement silencieux
-  });
-  let upd = 0;
-  if (diff.length && confirm(`${diff.length} séance(s) existent déjà avec des valeurs différentes (heures ou taux).\nLes remplacer par celles de la sauvegarde ?`)) {
-    diff.forEach(([c, s]) => { c.hours = +s.hours; c.rate = +s.rate; c.notes = String(s.notes || ''); }); upd = diff.length;
-  }
-  (d.off || []).forEach(o => {
-    if (/^\d{4}-\d{2}-\d{2}$/.test(o.date) && ['ferie', 'absent', 'vacances'].includes(o.type) && db.schools.some(x => x.id === o.school) &&
-        !db.off.some(x => x.school === o.school && x.date === o.date) && !db.sessions.some(x => x.school === o.school && x.date === o.date)) db.off.push({ school: o.school, date: o.date, type: o.type });
-  });
-  Object.entries(d.pay || {}).forEach(([k, p]) => { if (!db.pay[k] && p && p.paid) db.pay[k] = { paid: true, date: String(p.date || ''), amount: +p.amount || 0 }; });
-  if (!db.schools.some(s => s.id === db.current)) db.current = db.schools[0].id;
-  if (!mine().length) { const s = db.schools.find(x => db.sessions.some(y => y.school === x.id)); if (s) db.current = s.id; } // affiche l'école qui contient des données
-  save(); render();
-  toast(`✅ Restauration effectuée : ${add} ajoutée(s), ${upd} remplacée(s), ${same} déjà présente(s) à l'identique, ${diff.length - upd} conservée(s), ${bad} invalide(s)`, 8000);
-}
-function importJSON(f) {
-  if (!f) return; const r = new FileReader();
-  r.onload = () => { try { mergeData(JSON.parse(r.result)); } catch (e) { toast('Fichier de sauvegarde invalide'); } };
-  r.readAsText(f);
-}
+/* ===== CRUD générique (historiques, carburant, vidange) ===== */
+const cat=k=>({n:'cat',l:'Catégorie',t:'sel',opts:()=>D.s[k]}),dt={n:'date',l:'Date',t:'date'},nt={n:'note',l:'Notes',t:'text',o:1},ds={n:'desc',l:'Description',t:'text',o:1},dsr={n:'desc',l:'Description / élève',t:'stu',o:1},am={n:'amt',l:'Montant (DH)',t:'number'},od={n:'odo',l:'Compteur (km)',t:'number'};
+const FL={exp:[dt,cat('ce'),ds,am,nt],rev:[dt,dsr,{...cat('cr'),x:'onchange="stuCat()"'},{...am,x:'oninput="this.dataset.auto=\'\'"'},nt],km:[dt,od],
+ fuel:[dt,{...od,o:1},{n:'ppl',l:'Prix du litre (DH/L)',t:'number',o:1,x:'oninput="fuelCalc()"'},{...am,o:1,l:'Montant payé (DH)',x:'oninput="fuelCalc()"'},{n:'liters',l:'Litres ajoutés (calculé)',t:'number',o:1},{n:'full',l:'Type de plein',t:'sel',opts:()=>['Plein complet','Partiel']},nt],
+ oil:[dt,od,{n:'ivl',l:'Intervalle (km)',t:'number',o:1},{n:'type',l:'Type d\'huile',t:'text',o:1},{...am,o:1},nt]};
+function fld(f,rec){let v=rec?rec[f.n]:null;if(f.n=='full'&&rec)v=rec.full?'Plein complet':'Partiel';
+  if(f.t=='stu')return stuField(rec);
+  if(f.t=='sel')return`<div class="col-md-3 col-6"><label class="form-label small">${cu(f.l)}</label><select class="form-select" id="f_${f.n}" ${f.x||''}>${f.opts().map(o=>`<option ${o==v?'selected':''}>${esc(o)}</option>`).join('')}</select></div>`;
+  return inp('f_'+f.n,f.l,v!=null?v:(f.t=='date'?today():(f.n=='ppl'&&!rec?lastPpl():'')),f.t,'col-md-3 col-6',f.x||'')}
+const lastPpl=()=>{const f=srt(D.fuel)[0];return f&&f.ppl?+f.ppl.toFixed(2):D.s.price};
+function fuelCalc(){const a=num($('#f_amt').value||''),p=num($('#f_ppl').value||''),e=$('#f_liters');if(e&&a>0&&p>0)e.value=(a/p).toFixed(2)}
+function kmCheck(date,odo,id){const o=D.km.filter(x=>x.id!=id);if(o.some(x=>x.date==date))return'Un relevé existe déjà à cette date : modifiez-le depuis l\'historique';
+  const p=srt(o.filter(x=>x.date<date))[0],n=srt(o.filter(x=>x.date>date),1)[0];
+  if(p&&odo<p.odo)return'Compteur inférieur au relevé précédent ('+p.odo+' km)';if(n&&odo>n.odo)return'Compteur supérieur au relevé suivant ('+n.odo+' km)';
+  if(p&&odo-p.odo>D.s.big&&!confirm('Écart important : '+(odo-p.odo)+' km depuis le dernier relevé. Confirmer ?'))return'Saisie annulée';return null}
+function sub(k){const r={};
+  for(const f of FL[k]){let v=document.getElementById('f_'+f.n).value.trim();
+    if(f.t=='number'){if(v==='')v=null;else{v=num(v);if(isNaN(v)||v<0||(['amt','ivl','liters','ppl'].includes(f.n)&&v<=0))return toast('Valeur invalide : '+f.l,1)}}
+    if(!f.o&&(v===''||v===null))return toast('Champ requis : '+f.l,1);r[f.n]=v}
+  if(k=='km'){const er=kmCheck(r.date,r.odo,E.km);if(er)return toast(er,1)}
+  if(k=='fuel'){r.full=r.full=='Plein complet';let{liters:l,amt:a,ppl:p}=r;if(a&&p&&(!l||Math.abs(l-a/p)<0.006))l=a/p;
+    if(l&&a)p=a/l;else if(a&&p)l=a/p;else if(l&&p)a=l*p;else return toast('Renseignez le prix du litre et le montant payé',1);
+    if(r.full&&r.odo==null)return toast('Le compteur est requis pour un plein complet',1);Object.assign(r,{liters:l,amt:a,ppl:p})}
+  if(k=='oil')r.ivl=r.ivl||D.s.ivl;
+  r.id=E[k]||uid();const arr=D[k],i=arr.findIndex(x=>x.id==r.id);r.ts=(i>=0&&arr[i].ts)||Date.now();i<0?arr.push(r):arr[i]=r;
+  if(k=='fuel'||k=='oil'){D.exp=D.exp.filter(x=>x.fid!=r.id);if(r.amt)D.exp.push({id:'e'+r.id,fid:r.id,date:r.date,cat:k=='fuel'?'Carburant':'Vidange',desc:k=='fuel'?'Plein '+(r.full?'complet':'partiel'):'Vidange'+(r.type?' — '+r.type:''),amt:r.amt,note:''})}
+  E[k]=null;save();render();toast('Enregistré')}
+function edit(k,id){E[k]=id;render();scrollTo(0,0)}
+function del(k,id){if(!confirm('Supprimer cet enregistrement ? Les statistiques seront recalculées.'))return;const rec=D[k].find(x=>x.id==id);if(!rec)return;const lk=(k=='fuel'||k=='oil')?D.exp.filter(x=>x.fid==id):[];D[k]=D[k].filter(x=>x.id!=id);if(lk.length)D.exp=D.exp.filter(x=>x.fid!=id);save();render();toast('Enregistrement supprimé',0,{l:'Annuler',f:()=>{D[k].push(rec);lk.forEach(x=>D.exp.push(x));save();render();toast('Suppression annulée')}})}
+const tA=(rows,f='amt')=>rows.reduce((s,r)=>s+(r[f]||0),0);
+const dc=['Date',r=>fd(r.date)];
+const COL={exp:[dc,['Catégorie',r=>esc(r.cat)],['Description',r=>esc(r.desc)],['Montant',r=>fm(r.amt),1,R=>fm(tA(R))],['Notes',r=>esc(r.note)]],
+ km:[dc,['Précédent',r=>fn(r.prev,' km'),1],['Compteur',r=>fn(r.odo,' km'),1],['Distance',r=>fn(r.dist,' km'),1,R=>fn(tA(R,'dist'),' km')]],
+ fuel:[dc,['Compteur',r=>fn(r.odo,' km'),1],['Litres',r=>fn(r.liters,' L'),1,R=>fn(tA(R,'liters'),' L')],['Montant',r=>fm(r.amt),1,R=>fm(tA(R))],['Prix/L',r=>fm(r.ppl)+dp(r),1],['Type',r=>r.full?'Complet':'Partiel'],['L/100 km',r=>{const c=cycles().find(c=>c.date==r.date&&c.odo==r.odo);return c?fn(c.l100):'-'},1]],
+ oil:[dc,['Compteur',r=>fn(r.odo,' km'),1],['Intervalle',r=>fn(r.ivl,' km'),1],['Huile',r=>esc(r.type)],['Montant',r=>fm(r.amt),1,R=>fm(tA(R))]]};
+COL.rev=[dc,['Description',r=>esc(r.desc)],['Catégorie',r=>esc(r.cat)],COL.exp[3],COL.exp[4]];
+function pre(k){
+  if(k=='exp'||k=='rev'){const t=new Date(),td=iso(t),m=new Date(t);m.setDate(t.getDate()-((t.getDay()+6)%7));const wk=iso(m),s=f=>D[k].filter(f).reduce((x,r)=>x+r.amt,0);
+    return`<div class="row g-3 mb-3">${kp('Aujourd\'hui',fm(s(r=>r.date==td)))}${kp('Semaine en cours',fm(s(r=>r.date>=wk&&r.date<=td)))}${kp('Mois en cours',fm(s(r=>r.date.slice(0,7)==td.slice(0,7))))}${kp(slabel(sy()),fm(s(r=>inR(r.date,SR()))))}</div>`}
+  if(k=='km'){const td=today(),t=new Date(),m=new Date(t);m.setDate(t.getDate()-((t.getDay()+6)%7));const a=(x,y)=>kmRows().filter(r=>r.date>=x&&r.date<=y).reduce((s,r)=>s+r.dist,0);
+    return`<div class="row g-3 mb-3">${kp('Aujourd\'hui',fn(a(td,td),' km'))}${kp('Semaine en cours',fn(a(iso(m),td),' km'))}${kp('Mois en cours',fn(a(td.slice(0,7)+'-01',td),' km'))}${kp('Total depuis le début',fn(a(...ALL),' km'))}</div>`}
+  if(k=='fuel'){const f=fstat(),ur=D.s.l100mode=='ref'&&refKml(),cu=ur?D.s.l100ref:(f.l100!=null?f.l100:D.s.l100ref),cs_=ur||f.l100==null?'référence':'mesurée';
+    return`${gauge()}<div class="row g-3 mb-3">${kp('Litres achetés (total)',fn(f.bought,' L'))}${kp('Dépense carburant totale',fm(f.spend))}${kp('Dernier plein',f.lf?fd(f.lf.date)+' · '+fn(f.lf.liters,' L'):'-')}${kp('Dernier compteur',fn(lastOdo(),' km'))}${kp('Dernière conso',f.last?fn(f.last.l100,' L/100 km'):'-')}${kp('Conso moyenne',f.l100==null?'-':fn(f.l100,' L/100 km'))}${kp('Efficacité moyenne',f.kml==null?'-':fn(f.kml,' km/L'))}${kp('Coût carburant / km',f.cpk==null?'-':fn(f.cpk,' DH/km'))}${kp('Carburant restant estimé',f.remL==null?'-':fn(f.remL,' L'))}${kp('Autonomie estimée',f.range==null?'-':fn(f.range,' km'))}</div>${prRow()}
+    <div class="card p-3 mb-3"><div class="row g-2 align-items-end">${inp('tank','Capacité du réservoir (L)',D.s.tank??'','number','col-md-3 col-6')}${inp('rem','Carburant restant maintenant (L), optionnel','','number','col-md-3 col-6')}${inp('l100','Conso de référence (L/100 km)',D.s.l100ref??'','number','col-md-3 col-6')}<div class="col-md-3 col-6"><label class="form-label small">Consommation utilisée</label><select class="form-select" id="l100mode"><option value="auto" ${D.s.l100mode!='ref'?'selected':''}>Auto (mesurée, sinon référence)</option><option value="ref" ${D.s.l100mode=='ref'?'selected':''}>Toujours la référence</option></select></div><div class="col-md-3 col-12"><button class="btn btn-acc" onclick="saveRem()">Mettre à jour</button></div></div><div class="small text-muted mt-2">L'autonomie se met à jour toute seule avec le compteur : un plein complet remplit le réservoir (capacité), chaque kilomètre retire 1/(km/L moyen) litre, et les pleins partiels ajoutent leurs litres. Sans capacité, saisissez une fois le carburant restant : le suivi repart de ce point. En mode « Auto », la référence ne sert que tant qu'aucun cycle plein→plein n'est mesuré ; choisissez « Toujours la référence » pour imposer votre valeur. <b>Consommation utilisée actuellement : ${cu==null?'-':fn(cu,' L/100 km')} (${cs_}).</b> La consommation (L/100 km) n'est mesurée qu'entre deux pleins complets.</div></div>
+    <div class="row g-3 mb-3">${cb('f1','Consommation (L/100 km) par cycle plein à plein')}${cb('f2','Dépenses de carburant par mois')}${cb('f3','Prix du litre payé vs prix paramétré (DH/L)')}</div>`}
+  if(k=='oil'){const o=oilStat();if(!o)return'<div class="alert alert-secondary">Aucune vidange enregistrée. Ajoutez-en une pour activer le suivi.</div>';
+    return`<div class="card p-3 mb-3"><div class="d-flex align-items-center gap-2 mb-2"><b>Prochaine vidange</b><span class="badge text-bg-${o.c}">${o.lbl}</span></div><div class="progress mb-3" style="height:12px"><div class="progress-bar bg-${o.c}" style="width:${Math.min(100,o.pct)}%"></div></div>
+    <div class="row g-3">${kp('Dernière vidange',fd(o.l.date))}${kp('Compteur à la dernière vidange',fn(o.l.odo,' km'))}${kp('Compteur actuel',fn(o.cur,' km'))}${kp('Prochaine vidange à',fn(o.next,' km'))}${kp('Kilomètres restants',fn(o.rem,' km'),o.c)}${kp('Intervalle réalisé',fn(o.pct,' %'))}</div></div>`}
+  return''}
+const saveRem=()=>{const r=$('#rem').value.trim(),t=$('#tank').value.trim(),q=$('#l100').value.trim(),rv=r===''?null:num(r),tv=t===''?null:num(t),qv=q===''?null:num(q);
+  if((rv!=null&&(isNaN(rv)||rv<0))||(tv!=null&&(isNaN(tv)||tv<=0))||(qv!=null&&(isNaN(qv)||qv<=0)))return toast('Valeur invalide',1);
+  const md=$('#l100mode').value;if(md=='ref'&&qv==null)return toast('Renseignez la consommation de référence pour l\'utiliser',1);
+  if(rv!=null){const o=lastOdo();if(o==null)return toast('Enregistrez d\'abord un compteur',1);D.s.remain={l:rv,odo:o,date:today(),ts:Date.now()}}D.s.tank=tv;D.s.l100ref=qv;D.s.l100mode=md;save();render();toast('Mise à jour effectuée : autonomie recalculée')};
+function page(k){const f=F[k]||(F[k]={q:'',cat:'',from:'',to:'',sort:'d'}),rec=E[k]?D[k].find(x=>x.id==E[k]):null,lim=f.lim||100,cats=k=='exp'?D.s.ce:k=='rev'?D.s.cr:null,cols=COL[k],T_={exp:'dépense',rev:'recette',km:'relevé',fuel:'plein',oil:'vidange'}[k];
+  let rows=(k=='km'?kmRows():D[k]).filter(r=>(!f.from||r.date>=f.from)&&(!f.to||r.date<=f.to)&&(!f.cat||r.cat==f.cat)&&(!f.q||JSON.stringify(r).toLowerCase().includes(f.q.toLowerCase())));
+  rows=f.sort=='m'?rows.slice().sort((a,b)=>(b.amt||b.dist||0)-(a.amt||a.dist||0)):srt(rows,f.sort=='a');
+  const sel=(a,t)=>`<option value="${a}" ${f.sort==a?'selected':''}>${t}</option>`;
+  const filt=`<div class="row g-2 mb-3">${inp('q_'+k,'Recherche',f.q,'text','col-md-3 col-12',`onchange="F['${k}'].q=this.value;render()"`)}
+   ${cats?`<div class="col-md-2 col-6"><label class="form-label small">Catégorie</label><select class="form-select" onchange="F['${k}'].cat=this.value;render()"><option value="">Toutes</option>${cats.map(c=>`<option ${c==f.cat?'selected':''}>${esc(c)}</option>`).join('')}</select></div>`:''}
+   ${inp('d1_'+k,'Du',f.from,'date','col-md-2 col-6',`onchange="F['${k}'].from=this.value;render()"`)}${inp('d2_'+k,'Au',f.to,'date','col-md-2 col-6',`onchange="F['${k}'].to=this.value;render()"`)}
+   <div class="col-md-3 col-6"><label class="form-label small">Tri</label><select class="form-select" onchange="F['${k}'].sort=this.value;render()">${sel('d','Date ↓ (récent)')}${sel('a','Date ↑ (ancien)')}${k=='km'||k=='oil'?'':sel('m','Montant ↓')}</select></div></div>`;
+  return`<div class="card p-3 mb-3"><b class="mb-2">${rec?'Modifier':'Ajouter'} — ${T_}</b><div class="row g-2 align-items-end">${FL[k].map(x=>fld(x,rec)).join('')}
+   <div class="col-md-3 col-6"><button class="btn btn-acc" onclick="sub('${k}')"><i class="fa-solid fa-check"></i> Enregistrer</button> ${rec?`<button class="btn btn-light" onclick="E['${k}']=null;render()">Annuler</button>`:''}</div></div></div>
+  ${pre(k)}${filt}<div class="card"><div class="table-responsive"><table class="table table-hover table-cards mb-0"><thead><tr>${cols.map(c=>`<th class="${c[2]?'num':''}">${c[0]}</th>`).join('')}<th></th></tr></thead><tbody>
+  ${rows.slice(0,lim).map(r=>`<tr>${cols.map(c=>`<td class="${c[2]?'num':''}">${c[1](r)}</td>`).join('')}<td class="num">${r.fid?'<small class="text-muted">lié (carburant/vidange)</small>':`<a class="btn btn-sm btn-light" onclick="edit('${k}','${r.id}')" title="Modifier"><i class="fa-solid fa-pen"></i></a> <a class="btn btn-sm btn-light text-danger" onclick="del('${k}','${r.id}')" title="Supprimer"><i class="fa-solid fa-trash"></i></a>`}</td></tr>`).join('')||`<tr><td colspan="${cols.length+1}" class="text-center text-muted p-4">Aucune donnée</td></tr>`}
+  </tbody><tfoot><tr class="fw-bold">${cols.map((c,i)=>`<td class="${c[2]?'num':''}">${i==0?'Total ('+rows.length+')':c[3]?c[3](rows):''}</td>`).join('')}<td></td></tr></tfoot></table></div>${rows.length>lim?`<div class="text-center p-2"><button class="btn btn-sm btn-light" onclick="F['${k}'].lim=${lim}+100;render()">Afficher plus (${rows.length-lim} restants)</button></div>`:''}</div>`}
+const VW={sai:VW_sai,hkm:()=>page('km'),hexp:()=>page('exp'),hrev:()=>page('rev'),oil:()=>page('oil')};
+VW.fuel=()=>{const h=page('fuel');AF=()=>{const cs=fstat().cs,ms=monthly();ch('f1','line',cs.map(c=>fd(c.date)),[{label:'L/100 km',data:cs.map(c=>c.l100)}]);ch('f2','bar',ms.map(x=>x.name.slice(0,4)),[{label:'Carburant (DH)',data:ms.map(x=>x.fe)}]);const pf=fsort().filter(f=>f.ppl>0);ch('f3','line',pf.map(f=>fd(f.date)),[{label:'Prix payé (DH/L)',data:pf.map(f=>f.ppl)},{label:'Prix paramétré (DH/L)',data:pf.map(()=>D.s.price),borderDash:[6,4],pointRadius:0}])};return h};
 
-/* ---------- Sauvegarde GitHub (API Contents) ---------- */
-const GHK = 'suiviHeuresGH'; // config + jeton stockés à part : jamais inclus dans la sauvegarde JSON
-let gh = (() => { try { return JSON.parse(localStorage.getItem(GHK)) || {}; } catch (e) { return {}; } })(), ghTimer;
-function ghCfg() {
-  const was = gh.sync;
-  gh = { ...gh, owner: $('#gho').value.trim(), repo: $('#ghr').value.trim(), path: $('#ghp').value.trim() || 'sauvegardes', token: $('#ght').value.replace(/\s+/g, ''), auto: $('#gha').checked, sync: $('#ghs') ? $('#ghs').checked : gh.sync };
-  localStorage.setItem(GHK, JSON.stringify(gh));
-  if (gh.sync && !was) syncNow(); else if (!gh.sync) setSync('idle');
-}
-async function ghApi(method, body, sub = '') {
-  if (!gh.owner || !gh.repo || !gh.token) throw new Error('configuration incomplète');
-  const folder = gh.path && !gh.path.endsWith('.json') ? gh.path : 'sauvegardes';
-  const r = await fetch(`https://api.github.com/repos/${gh.owner}/${gh.repo}/contents/${folder}${sub}`, {
-    method, cache: 'no-store', headers: { Authorization: 'Bearer ' + gh.token, Accept: 'application/vnd.github+json' }, body: body ? JSON.stringify(body) : undefined });
-  if (r.status === 404 && method === 'GET') return null;
-  if (!r.ok) { const e = new Error(r.status === 401 || r.status === 403 ? 'jeton refusé (' + r.status + ')' : 'erreur ' + r.status); e.status = r.status; throw e; }
-  return r.json();
-}
-/* Chaque envoi manuel crée un NOUVEAU fichier daté : les anciennes sauvegardes restent intactes.
-   L'envoi automatique crée au plus un fichier par jour (mis à jour dans la journée). */
-async function ghPush(silent) {
-  try {
-    if (!db.sessions.length) { if (silent || !confirm('Aucune séance sur cet appareil : la sauvegarde sera vide et pourrait apparaître comme la plus récente. Continuer ?')) return; }
-    const d = new Date(), day = iso(d.getFullYear(), d.getMonth(), d.getDate());
-    const name = silent ? `sauvegarde-${day}.json` : `sauvegarde-${day}_${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}.json`;
-    const cur = silent ? await ghApi('GET', null, '/' + name) : null;
-    await ghApi('PUT', { message: 'Sauvegarde ' + name, content: btoa(unescape(encodeURIComponent(JSON.stringify(db, null, 2)))), sha: cur ? cur.sha : undefined }, '/' + name);
-    gh.synced = true; localStorage.setItem(GHK, JSON.stringify(gh));
-    if (!silent) toast('Nouvelle sauvegarde créée : ' + name);
-  } catch (e) { toast('Échec GitHub : ' + e.message); }
-}
-async function ghPull() {
-  try {
-    const list = await ghApi('GET');
-    const files = (Array.isArray(list) ? list : []).filter(f => f.name.endsWith('.json')).sort((a, b) => b.name.localeCompare(a.name)).slice(0, 10);
-    if (!files.length) return toast('Aucune sauvegarde trouvée sur GitHub');
-    const n = parseInt(prompt('Quelle sauvegarde restaurer ? (numéro)\n(une taille proche de 0 Ko = sauvegarde vide)\n' + files.map((f, i) => `${i + 1}. ${f.name} — ${(f.size / 1024).toFixed(1)} Ko`).join('\n'), '1'));
-    if (!(n >= 1 && n <= files.length)) return;
-    const cur = await ghApi('GET', null, '/' + files[n - 1].name);
-    mergeData(JSON.parse(decodeURIComponent(escape(atob(cur.content.replace(/\n/g, ''))))));
-    gh.synced = true; localStorage.setItem(GHK, JSON.stringify(gh));
-  } catch (e) { toast('Échec GitHub : ' + e.message); }
-}
-function wipe() { if (confirm('Supprimer définitivement toutes les données ?') && confirm('Dernière confirmation : action irréversible.')) { localStorage.removeItem(KEY); db = load(); resetMeta(); render(); } }
+/* ===== Entretien : rappels génériques (assurance, vignette, contrôle technique, pneus…) ===== */
+function remSave(){const g=i=>$('#'+i).value.trim(),name=g('m_name'),date=g('m_date'),odo=g('m_odo')===''?null:num(g('m_odo')),mo=g('m_mo')===''?0:num(g('m_mo')),km=g('m_km')===''?0:num(g('m_km'));
+  if(!name)return toast('Nom requis',1);if(!date)return toast('Date requise',1);
+  if(isNaN(mo)||mo<0||isNaN(km)||km<0||(odo!=null&&(isNaN(odo)||odo<0)))return toast('Valeur invalide',1);
+  if(!(mo>0)&&!(km>0))return toast('Indiquez un intervalle en mois ou en km',1);
+  if(km>0&&odo==null)return toast('Le compteur est requis pour un intervalle en km',1);
+  const r={id:E.rem||uid(),name,date,odo,mo,km,cat:g('m_cat'),note:g('m_note')},i=D.rem.findIndex(x=>x.id==r.id);i<0?D.rem.push(r):D.rem[i]=r;E.rem=null;save();render();toast('Rappel enregistré')}
+function remDone(id){const r=D.rem.find(x=>x.id==id);if(!r)return;
+  const a=prompt('« '+r.name+' » effectué aujourd\'hui.\nMontant payé en '+D.s.cur+' (laissez vide pour ne pas enregistrer de dépense) :','');if(a===null)return;
+  let v=null;if(a.trim()!==''){v=num(a);if(isNaN(v)||v<=0)return toast('Montant invalide',1)}
+  r.date=today();const o=lastOdo();if(o!=null)r.odo=o;
+  if(v)D.exp.push({id:uid(),date:r.date,cat:D.s.ce.includes(r.cat)?r.cat:D.s.ce[0],desc:r.name,amt:v,note:''});
+  save();render();toast('Rappel remis à zéro'+(v?' · dépense enregistrée':''))}
+VW.mnt=()=>{const rec=E.rem?D.rem.find(x=>x.id==E.rem):null,v=(k,d='')=>rec&&rec[k]?rec[k]:d,
+  list=D.rem.map(r=>({r,s:remStat(r)})).sort((a,b)=>a.s.rank-b.s.rank||(a.s.dd??9e9)-(b.s.dd??9e9)),
+  card=({r,s})=>`<div class="col-lg-4 col-md-6"><div class="card p-3 h-100"><div class="d-flex justify-content-between align-items-start gap-2"><b>${esc(r.name)}</b><span class="badge text-bg-${s.c}">${s.lbl}</span></div>
+    <div class="small text-muted mt-1">Dernière fois : ${fd(r.date)}${r.odo!=null?' · '+fn(r.odo,' km'):''}</div>
+    ${s.nd?`<div class="small mt-2">Échéance : <b>${fd(s.nd)}</b> (${s.dd<0?'dépassée de '+(-s.dd)+' j':s.dd==0?'aujourd\'hui':'dans '+s.dd+' j'})</div>`:''}
+    ${s.nk!=null?`<div class="small">À <b>${fn(s.nk,' km')}</b>${s.kr!=null?' ('+(s.kr<0?'dépassé de '+fn(-s.kr,' km'):'dans '+fn(s.kr,' km'))+')':''}</div>`:''}
+    ${r.note?`<div class="small text-muted mt-1">${esc(r.note)}</div>`:''}
+    <div class="mt-auto pt-3 d-flex gap-1"><button class="btn btn-acc btn-sm" onclick="remDone('${r.id}')"><i class="fa-solid fa-check"></i> Fait</button><button class="btn btn-sm btn-light" onclick="edit('rem','${r.id}')" aria-label="Modifier"><i class="fa-solid fa-pen"></i></button><button class="btn btn-sm btn-light text-danger" onclick="del('rem','${r.id}')" aria-label="Supprimer"><i class="fa-solid fa-trash"></i></button></div></div></div>`;
+  return`${list.length?'':'<div class="alert alert-secondary">Aucun rappel pour le moment. Ajoutez l\'assurance, la vignette, le contrôle technique, les pneus…</div>'}<div class="row g-3 mb-3">${list.map(card).join('')}</div>
+  <div class="card p-3 mb-3"><b class="mb-2">${rec?'Modifier':'Ajouter'} un rappel</b>
+  <div class="mb-2">${RT.map(n=>`<button type="button" class="btn btn-sm btn-light me-1 mb-1" onclick="$('#m_name').value=this.textContent">${n}</button>`).join('')}</div>
+  <div class="row g-2 align-items-end">${inp('m_name','Nom',v('name'),'text','col-md-4 col-12')}${inp('m_date','Dernière fois (date)',v('date',today()),'date','col-md-2 col-6')}${inp('m_odo','Compteur à ce moment (km)',v('odo',lastOdo()??''),'number','col-md-3 col-6')}${inp('m_mo','Tous les (mois)',v('mo'),'number','col-md-3 col-6')}${inp('m_km','Tous les (km)',v('km'),'number','col-md-3 col-6')}
+  <div class="col-md-3 col-6"><label class="form-label small">Catégorie de la dépense</label><select class="form-select" id="m_cat">${D.s.ce.map(c=>`<option ${c==v('cat','Entretien')?'selected':''}>${esc(c)}</option>`).join('')}</select></div>${inp('m_note','Notes',v('note'),'text','col-md-6 col-12')}
+  <div class="col-12"><button class="btn btn-acc" onclick="remSave()"><i class="fa-solid fa-check"></i> Enregistrer</button> ${rec?`<button class="btn btn-light" onclick="E.rem=null;render()">Annuler</button>`:''}</div></div>
+  <div class="small text-muted mt-2">Renseignez un intervalle en mois (assurance, vignette, contrôle technique), en km (pneus, plaquettes) ou les deux : le rappel s'active dès qu'une des deux échéances est atteinte. « Bientôt dû » = moins de 30 jours ou moins de ${fn(D.s.warn,' km')} (seuil des Paramètres). Le bouton « Fait » remet le rappel à zéro et peut enregistrer la dépense.</div></div>`};
 
-/* Supprime sur GitHub les sauvegardes plus vieilles que N jours (la plus récente est toujours conservée) */
-async function ghClean(days) {
-  let n = 0;
-  try {
-    ghCfg();
-    const list = await ghApi('GET');
-    const files = (Array.isArray(list) ? list : []).filter(f => /^sauvegarde-\d{4}-\d{2}-\d{2}.*\.json$/.test(f.name)).sort((a, b) => b.name.localeCompare(a.name));
-    if (!files.length) return toast('Aucune sauvegarde sur GitHub');
-    const limit = new Date(); limit.setHours(0, 0, 0, 0); limit.setDate(limit.getDate() - days);
-    const old = files.slice(1).filter(f => new Date(f.name.slice(11, 21) + 'T00:00:00') < limit);
-    if (!old.length) return toast(`Aucune sauvegarde de plus de ${days} jours à supprimer`);
-    if (!confirm(`Supprimer ${old.length} sauvegarde(s) de plus de ${days} jours sur GitHub ?\n(La plus récente est toujours conservée.)\n\nLes plus anciennes :\n` + old.slice(-5).map(f => f.name).join('\n'))) return;
-    for (const f of old) { await ghApi('DELETE', { message: 'Suppression ' + f.name, sha: f.sha }, '/' + f.name); n++; } // un par un (l'API GitHub n'aime pas les suppressions simultanées)
-    toast(`${n} sauvegarde(s) supprimée(s)`, 5000);
-  } catch (e) { toast(`Échec GitHub après ${n} suppression(s) : ${e.message}`, 6000); }
-}
+/* ===== Plusieurs véhicules : D = véhicule actif, DB = tous les véhicules ===== */
+const vopts=()=>DB.list.map(v=>`<option value="${esc(v.id)}" ${v.id==DB.act?'selected':''}>${esc(v.s.veh)}</option>`).join('')+'<option value="__new">+ Ajouter un véhicule…</option>';
+function vchg(id){if(id=='__new')return addVeh();switchVeh(id)}
+function switchVeh(id,quiet){const v=DB.list.find(x=>x.id==id);if(!v)return;DB.act=id;D=v;SY=null;Object.keys(E).forEach(k=>E[k]=null);Object.keys(F).forEach(k=>delete F[k]);
+  X.odo=null;X.xl=[{cat:'',desc:'',amt:''}];X.rl=[{cat:'',desc:'',amt:''}];save(1);render();if(!quiet)toast('Véhicule actif : '+v.s.veh)}
+function addVeh(n){if(n===undefined)n=prompt('Nom du nouveau véhicule :','');n=(n||'').trim();if(!n){render();return}
+  const d=def();Object.assign(d.s,JSON.parse(JSON.stringify(D.s)),{veh:n,remain:null,tank:null,l100ref:null});d.id=uid();DB.list.push(d);linkGh();switchVeh(d.id,1);toast('Véhicule « '+n+' » ajouté (réglages copiés depuis le précédent, données vides)')}
+function delVeh(id){if(DB.list.length<2)return toast('Impossible de supprimer le seul véhicule',1);const v=DB.list.find(x=>x.id==id);if(!v)return;
+  if((prompt('Supprimer « '+v.s.veh+' » et toutes ses données ('+v.km.length+' relevés, '+v.exp.length+' dépenses, '+v.rev.length+' recettes) ?\nTapez SUPPRIMER pour confirmer.')||'')!=='SUPPRIMER')return;
+  const i=DB.list.indexOf(v);DB.list.splice(i,1);if(DB.act==id)switchVeh(DB.list[0].id,1);else{save();render()}
+  toast('Véhicule supprimé',0,{l:'Annuler',f:()=>{DB.list.splice(Math.min(i,DB.list.length),0,v);save();render();toast('Véhicule restauré')}})}
+function withVeh(v,f){const o=D,s0=SY;D=v;SY=null;try{return f()}finally{D=o;SY=s0}}
+function fleet(){return DB.list.map(v=>withVeh(v,()=>{const t=T(SR()),cs=costStat();return{id:v.id,name:v.s.veh,km:t.km,v:t.v,e:t.e,net:t.net,cpk:cs.cpk,late:(D.rem||[]).filter(q=>remStat(q).rank==0).length,soon:(D.rem||[]).filter(q=>remStat(q).rank==1).length}}))}
+VW.veh=()=>{const rows=fleet(),sum=k=>rows.reduce((s,x)=>s+x[k],0);
+  return`<div class="card mb-3"><div class="table-responsive"><table class="table table-cards mb-0"><thead><tr><th>Véhicule</th><th class="num">Km</th><th class="num">Recettes</th><th class="num">Dépenses</th><th class="num">Solde</th><th class="num">Coût/km</th><th>Entretien</th><th></th></tr></thead><tbody>
+  ${rows.map(x=>`<tr><td><b>${esc(x.name)}</b> ${x.id==DB.act?'<span class="badge text-bg-warning">actif</span>':''}</td><td class="num">${fn(x.km,' km')}</td><td class="num">${fm(x.v)}</td><td class="num">${fm(x.e)}</td><td class="num ${x.net<0?'text-danger':'text-success'}">${fm(x.net)}</td><td class="num">${x.cpk==null?'-':fn(x.cpk,' DH/km')}</td><td>${x.late?`<span class="badge text-bg-danger">${x.late} en retard</span> `:''}${x.soon?`<span class="badge text-bg-warning">${x.soon} bientôt</span>`:''}${x.late||x.soon?'':'<span class="text-muted">—</span>'}</td>
+  <td class="num">${x.id==DB.act?'':`<button class="btn btn-sm btn-acc" onclick="switchVeh('${x.id}')">Activer</button> `}<button class="btn btn-sm btn-light text-danger" onclick="delVeh('${x.id}')" aria-label="Supprimer ${esc(x.name)}"><i class="fa-solid fa-trash"></i></button></td></tr>`).join('')}
+  </tbody><tfoot><tr class="fw-bold"><td>Total (${rows.length})</td><td class="num">${fn(sum('km'),' km')}</td><td class="num">${fm(sum('v'))}</td><td class="num">${fm(sum('e'))}</td><td class="num">${fm(sum('net'))}</td><td></td><td></td><td></td></tr></tfoot></table></div></div>
+  <div class="card p-3 mb-3"><b class="mb-2">Ajouter un véhicule</b><div class="row g-2 align-items-end">${inp('nv_name','Nom du véhicule','','text','col-md-6 col-12')}<div class="col-md-3 col-6"><button class="btn btn-acc" onclick="addVeh($('#nv_name').value)"><i class="fa-solid fa-plus"></i> Ajouter</button></div></div></div>
+  <div class="alert alert-info small">Chaque véhicule a ses propres relevés, dépenses, recettes, pleins, vidanges, rappels, budgets, saison et catégories (un nouveau véhicule reprend les réglages du véhicule actif, sans les données). Le tableau compare la saison en cours de chacun. Les imports, les exports Excel/PDF et les pages de saisie portent sur le <b>véhicule actif</b> (sélecteur en haut). La sauvegarde JSON / GitHub contient <b>tous</b> les véhicules.</div>`};
 
-/* ---------- Jours fériés / absences, emploi du temps, paiements ---------- */
-const offOf = date => db.off.find(o => o.school === db.current && o.date === date);
-const wdi = date => new Date(date + 'T00:00:00').getDay();
-const planOf = date => +(sch().sched || {})[wdi(date)] || 0; // heures prévues par l'emploi du temps
-function setOff(date, type) { // type vide = retirer le statut
-  if (type === 'vacances' && !isEcole(sch())) return toast('Pas de vacances pour un cours particulier'), render();
-  db.off = db.off.filter(o => !(o.school === db.current && o.date === date));
-  if (type) { db.sessions = db.sessions.filter(s => !(s.school === db.current && s.date === date)); db.off.push({ school: db.current, date, type }); }
-  save(); render();
-}
-function fillMonth() { // remplit uniquement les jours vides, sans écraser ni toucher aux fériés/absences
-  if (!Object.values(sch().sched || {}).some(h => h > 0)) return toast("Définissez d'abord l'emploi du temps (Paramètres)");
-  let n = 0;
-  for (let d = 1; d <= dim(Y, M); d++) {
-    const dt = iso(Y, M, d), h = planOf(dt);
-    if (h > 0 && !offOf(dt) && !mine().some(s => s.date === dt)) { db.sessions.push({ school: db.current, date: dt, hours: h, rate: sch().rate, notes: '' }); n++; }
-  }
-  save(); render(); toast(n + ' jour(s) rempli(s)');
-}
-const askToday = dt => { const h = parseFloat(prompt("Nombre d'heures :")); if (h > 0) setSession(dt, h); };
-function clearDay(dt) { setOff(dt, ''); setSession(dt, 0); }
+/* ===== Rapports PDF mensuel / saison + partage WhatsApp ===== */
+let RM='';
+const RMv=()=>RM||today().slice(0,7);
+const slug=s=>norm(s).replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'vehicule';
+function repCtx(k){const r=k=='oil'?ALL:k=='mois'?monthR():SR();return{r,t:T(r),per:k=='mois'?MN[+RMv().slice(5,7)-1]+' '+RMv().slice(0,4):k=='oil'?'Historique complet':slabel(sy())}}
+function alertsList(){return(D.rem||[]).map(q=>({q,s:remStat(q)})).filter(x=>x.s.rank<2)}
+function waSummary(k,per,t){const L=['*Motor Manager Pro* — '+D.s.veh,per,'','Recettes : '+fm(t.v),'Dépenses : '+fm(t.e),'Solde net : '+fm(t.net),'Kilomètres : '+fn(t.km,' km'),'Carburant : '+fm(t.fe)];
+  if(t.epk!=null)L.push('Dépenses / km : '+fn(t.epk,' DH/km'));
+  if(k=='saison'){const c=costStat();if(c.cpk!=null)L.push('Coût au km (carburant + entretien + assurance) : '+fn(c.cpk,' DH/km'));if(c.live)L.push('Projection fin de saison : '+fm(c.pt)+' pour '+fn(c.pk,' km')+' ('+(c.pcpk==null?'-':fn(c.pcpk,' DH/km'))+')')}
+  const al=alertsList();if((k=='saison'||k=='mois')&&al.length)L.push('','Entretien à prévoir : '+al.map(x=>x.q.name+' ('+x.s.lbl.toLowerCase()+')').join(', '));
+  return L.map(x=>String(x).replace(/[\u202f\u00a0]/g,' ')).join('\n')}
+function waText(k){const c=repCtx(k);window.open('https://wa.me/?text='+encodeURIComponent(waSummary(k,c.per,c.t)),'_blank')}
+function pdfShare(k){const b=pdfBuild(k),f=typeof File=='function'?new File([b.d.output('blob')],b.name,{type:'application/pdf'}):null;
+  if(f&&navigator.canShare&&navigator.canShare({files:[f]})){navigator.share({files:[f],title:b.name,text:b.txt}).catch(e=>{if(e&&e.name!='AbortError')toast('Partage impossible : '+e.message,1)});return}
+  b.d.save(b.name);window.open('https://wa.me/?text='+encodeURIComponent(b.txt),'_blank');toast('PDF téléchargé : joignez-le à la conversation WhatsApp')}
+const pdf=k=>{const b=pdfBuild(k);b.d.save(b.name)};
 
-/* ---------- Rappel : jours prévus à l'emploi du temps mais non saisis ---------- */
-const MISS_DAYS = 45, RMK = 'suiviHeuresRemind', RML = 'suiviHeuresRemindLast'; // réglage et dernier rappel : propres à l'appareil
-const remindCfg = () => { try { const c = JSON.parse(localStorage.getItem(RMK)); if (c && typeof c === 'object') return { on: c.on !== false, time: /^\d{2}:\d{2}$/.test(c.time) ? c.time : '18:00' }; } catch (e) {} return { on: true, time: '18:00' }; };
-const timePassed = () => { const [h, m] = remindCfg().time.split(':').map(Number), d = new Date(); return d.getHours() * 60 + d.getMinutes() >= h * 60 + m; };
-// aujourd'hui compte seulement une fois l'heure de rappel passée
-const missingDays = (sid, withToday = timePassed()) => { const t = isoToday(); return gapDays(sid, addDays(t, -MISS_DAYS), withToday ? t : addDays(t, -1)); };
-const missingAll = withToday => db.schools.map(x => ({ id: x.id, name: x.name, days: missingDays(x.id, withToday) })).filter(x => x.days.length);
-const dm = l => l.slice(0, 6).map(d => frDate(d.date).slice(0, 5)).join(', ') + (l.length > 6 ? '…' : '');
-function missingCard() {
-  if (!remindCfg().on) return '';
-  const list = missingAll(); if (!list.length) return '';
-  const total = list.reduce((a, x) => a + x.days.length, 0);
-  return `<div class="alert alert-warning mb-3"><div class="d-flex align-items-center gap-2"><i class="fa-solid fa-bell"></i><b>${total} jour(s) prévu(s) à l'emploi du temps non saisi(s)</b></div>${list.map(x => `<div class="mt-2"><div class="small"><b>${esc(x.name)}</b> : ${dm(x.days)} (${x.days.length})</div>
-    <div class="d-flex gap-2 flex-wrap mt-1"><button class="btn btn-sm btn-tq" onclick="fillMissing('${x.id}')">Ajouter avec les heures prévues</button><button class="btn btn-sm btn-outline-secondary" onclick="absentMissing('${x.id}')">Marquer absent</button><button class="btn btn-sm btn-outline-secondary" onclick="goMissing('${x.id}')">Voir / saisir</button></div></div>`).join('')}</div>`;
-}
-function fillMissing(sid) {
-  const sc = db.schools.find(x => x.id === sid), days = missingDays(sid); if (!sc || !days.length) return;
-  if (!confirm(`Ajouter ${days.length} jour(s) pour « ${sc.name} » avec les heures de l'emploi du temps ?\n${dm(days)}`)) return;
-  days.forEach(d => db.sessions.push({ school: sid, date: d.date, hours: d.h, rate: sc.rate, notes: '' }));
-  save(); render(); toast(days.length + ' jour(s) ajouté(s)');
-}
-function absentMissing(sid) {
-  const sc = db.schools.find(x => x.id === sid), days = missingDays(sid); if (!sc || !days.length) return;
-  if (!confirm(`Marquer ${days.length} jour(s) « Absent » pour « ${sc.name} » (ils ne seront pas comptés) ?\n${dm(days)}`)) return;
-  days.forEach(d => db.off.push({ school: sid, date: d.date, type: 'absent' }));
-  save(); render(); toast(days.length + ' jour(s) marqué(s) absent');
-}
-function goMissing(sid) { // ouvre le mois du premier jour oublié
-  const d = missingDays(sid)[0]; db.current = sid; if (d) { Y = +d.date.slice(0, 4); M = +d.date.slice(5, 7) - 1; }
-  save(true); go('monthly');
-}
-async function notify(title, body) { // notification du téléphone (via le service worker si possible)
-  try {
-    if (!('Notification' in window) || Notification.permission !== 'granted') return false;
-    const reg = navigator.serviceWorker && navigator.serviceWorker.getRegistration ? await navigator.serviceWorker.getRegistration() : null;
-    if (reg && reg.showNotification) await reg.showNotification(title, { body, tag: 'jours-oublies', icon: 'icon-192.png', badge: 'icon-192.png' });
-    else new Notification(title, { body, tag: 'jours-oublies', icon: 'icon-192.png' });
-    return true;
-  } catch (e) { console.warn(e); return false; }
-}
-async function checkReminder() { // au plus un rappel par demi-journée (avant / après l'heure choisie)
-  if (!remindCfg().on) return;
-  const w = timePassed(), key = isoToday() + '|' + (w ? 1 : 0);
-  if (localStorage.getItem(RML) === key) return;
-  const list = missingAll(w); if (!list.length) return;
-  const total = list.reduce((a, x) => a + x.days.length, 0), body = list.map(x => `${x.name} : ${x.days.length} jour(s) (${dm(x.days)})`).join('\n');
-  if (await notify(`${total} jour(s) non saisi(s)`, body)) localStorage.setItem(RML, key);
-  else if (!document.hidden) { toast(`${total} jour(s) prévus à l'emploi du temps ne sont pas saisis`); localStorage.setItem(RML, key); }
-}
-async function enableNotif() {
-  if (!('Notification' in window)) return toast("Notifications indisponibles ici (sur iPhone, ajoutez d'abord l'application à l'écran d'accueil)");
-  const p = await Notification.requestPermission();
-  toast(p === 'granted' ? 'Notifications activées' : 'Notifications refusées : autorisez-les dans les réglages du téléphone'); render();
-}
-async function testNotif() { if (!(await notify('Test', 'Les rappels de jours oubliés apparaîtront ainsi.'))) toast("Activez d'abord les notifications"); }
-function saveRemind() { localStorage.setItem(RMK, JSON.stringify({ on: $('#rmOn').checked, time: $('#rmTime').value || '18:00' })); localStorage.removeItem(RML); render(); toast('Rappel enregistré'); }
-function rappelCard() {
-  const c = remindCfg(), perm = 'Notification' in window ? Notification.permission : 'unsupported';
-  const st = perm === 'granted' ? '<span class="badge bg-success">Notifications activées</span>' : perm === 'denied' ? '<span class="badge bg-danger">Notifications refusées (réglages du téléphone)</span>' : perm === 'unsupported' ? '<span class="badge bg-secondary">Notifications indisponibles ici</span>' : '<span class="badge bg-warning text-dark">Notifications non activées</span>';
-  return `<div class="cardx mt-3"><h6>Rappel des jours oubliés</h6>
-    <small class="text-muted d-block mb-2">Prévient quand un jour prévu à l'emploi du temps n'a été ni saisi ni marqué férié / vacances / absent (les ${MISS_DAYS} derniers jours, après la première saisie de l'école).</small>
-    <div class="d-flex align-items-center gap-3 flex-wrap"><label class="m-0"><input type="checkbox" id="rmOn" ${c.on ? 'checked' : ''} onchange="saveRemind()"> Activer le rappel</label>
-    <label class="m-0">Compter aujourd'hui à partir de <input type="time" id="rmTime" value="${c.time}" class="form-control form-control-sm d-inline-block w-auto" onchange="saveRemind()"></label></div>
-    <div class="d-flex align-items-center gap-2 flex-wrap mt-2">${st}<button class="btn btn-sm btn-outline-secondary" onclick="enableNotif()">Activer les notifications</button><button class="btn btn-sm btn-outline-secondary" onclick="testNotif()">Tester</button></div>
-    <small class="text-muted d-block mt-2">Le rappel s'affiche sur le tableau de bord, dans le suivi mensuel (jour jaune avec cloche) et par notification quand l'application est ouverte ou en arrière-plan. Application fermée : pas de notification (il n'y a pas de serveur).</small></div>`;
-}
+/* ===== Élèves : liste de noms, choix dans la saisie des cours (liste déroulante ou saisie libre) ===== */
+const isCours=c=>/cours/i.test(c||'');
+const stuAll=()=>D.s.students||[],stuPrice=n=>+((D.s.stprice||{})[n])||0,stuLbl=n=>esc(n)+(stuPrice(n)>0?' · '+nf.format(stuPrice(n))+' '+esc(D.s.cur):'');
+function setStu(a,pr){D.s.students=a;D.s.stprice=pr||D.s.stprice||{};DB.list.forEach(v=>{v.s.students=a.slice();v.s.stprice=Object.assign({},D.s.stprice)});save();render()}
+function stuAdd(){const el=$('#st_new'),pe=$('#st_price'),ns=String(el.value||'').split(/[,;\n]/).map(x=>x.trim()).filter(Boolean),cur=stuAll(),pv=String(pe&&pe.value||'').trim(),p=pv===''?0:num(pv);
+  if(!ns.length)return toast('Saisissez au moins un nom',1);if(isNaN(p)||p<0)return toast('Prix invalide',1);
+  const uniq=ns.filter((n,i)=>ns.findIndex(m=>norm(m)==norm(n))==i),add=uniq.filter(n=>!cur.some(c=>norm(c)==norm(n))),upd=p>0?uniq.map(n=>cur.find(c=>norm(c)==norm(n))).filter(Boolean):[];
+  if(!add.length&&!upd.length)return toast('Ces élèves sont déjà dans la liste',1);
+  const pr=Object.assign({},D.s.stprice||{});if(p>0){add.forEach(n=>pr[n]=p);upd.forEach(n=>pr[n]=p)}
+  setStu([...cur,...add],pr);toast((add.length?add.length+' élève'+(add.length>1?'s ajoutés':' ajouté'):'')+(add.length&&upd.length?' · ':'')+(upd.length?'prix mis à jour pour '+upd.length+' élève'+(upd.length>1?'s':''):''))}
+function stuPriceSet(i,v){const n=stuAll()[i],t=String(v).trim(),p=t===''?0:num(t);if(isNaN(p)||p<0){toast('Prix invalide',1);return render()}
+  const pr=Object.assign({},D.s.stprice||{});if(p>0)pr[n]=p;else delete pr[n];setStu(stuAll().slice(),pr);toast(p>0?'Prix de « '+n+' » : '+nf.format(p)+' '+D.s.cur:'Prix retiré pour « '+n+' »')}
+function stuRename(i){const old=stuAll()[i],n=(prompt('Nouveau nom pour « '+old+' » :',old)||'').trim();if(!n||n==old)return;
+  if(stuAll().some((c,j)=>j!=i&&norm(c)==norm(n)))return toast('Ce nom existe déjà',1);
+  const k=DB.list.reduce((s,v)=>s+v.rev.filter(r=>r.desc==old).length,0);
+  if(k&&confirm('Renommer aussi les '+k+' recette'+(k>1?'s':'')+' déjà enregistrée'+(k>1?'s':'')+' au nom de « '+old+' » ?'))DB.list.forEach(v=>v.rev.forEach(r=>{if(r.desc==old)r.desc=n}));
+  const a=stuAll().slice(),pr=Object.assign({},D.s.stprice||{});a[i]=n;if(pr[old]!=null){pr[n]=pr[old];delete pr[old]}setStu(a,pr);toast('Élève renommé')}
+function stuDel(i){const n=stuAll()[i];if(!confirm('Retirer « '+n+' » de la liste ?\nLes recettes déjà enregistrées ne sont pas modifiées.'))return;
+  const a=stuAll().slice(),pr=Object.assign({},D.s.stprice||{}),pn=pr[n];a.splice(i,1);delete pr[n];setStu(a,pr);toast('Élève retiré de la liste',0,{l:'Annuler',f:()=>{const b=stuAll().slice(),q=Object.assign({},D.s.stprice||{});b.splice(Math.min(i,b.length),0,n);if(pn!=null)q[n]=pn;setStu(b,q)}})}
+/* description d'une recette dans la saisie du jour : liste d'élèves pour les catégories « cours », champ libre sinon (ou via « Autre ») */
+function descCtl(k,i,r){const st=stuAll(),cat=r.cat||D.s.cr[0],plain=`<input class="form-control" placeholder="Description" value="${esc(r.desc)}" oninput="X.${k}[${i}].desc=this.value">`;
+  if(k!='rl'||!isCours(cat))return plain;
+  if(!st.length)return plain+'<div class="form-text">Ajoutez vos élèves dans l\'onglet « Élèves » pour les choisir dans une liste.</div>';
+  if(r.free||(r.desc&&!st.includes(r.desc)))return`<div class="input-group"><input class="form-control" placeholder="Nom ou description (saisie libre)" value="${esc(r.desc)}" oninput="X.rl[${i}].desc=this.value;X.rl[${i}].free=true"><button class="btn btn-light" type="button" title="Choisir dans la liste" aria-label="Choisir dans la liste" onclick="X.rl[${i}].free=false;X.rl[${i}].desc='';render()"><i class="fa-solid fa-list"></i></button></div>`;
+  return`<select class="form-select" onchange="stuPick(${i},this.value)"><option value="">— Choisir un élève —</option>${st.map(n=>`<option value="${esc(n)}" ${n==r.desc?'selected':''}>${stuLbl(n)}</option>`).join('')}<option value="__free">✎ Autre (saisie libre)…</option></select>`}
+function stuPick(i,v){const r=X.rl[i];if(v=='__free'){r.free=true;r.desc='';if(r.amtAuto){r.amt='';r.amtAuto=false}render();return}
+  r.desc=v;r.free=false;const p=stuPrice(v);                                  /* montant = prix de l'élève, sauf si un montant a été saisi à la main */
+  if(p>0&&(String(r.amt).trim()===''||r.amtAuto)){r.amt=String(p);r.amtAuto=true;render()}else if(!v&&r.amtAuto){r.amt='';r.amtAuto=false;render()}}
+/* même principe dans le formulaire des recettes (historique) */
+function stuField(rec){const st=stuAll(),v=rec&&rec.desc||'',cours=isCours(rec?rec.cat:D.s.cr[0]),list=st.length&&cours&&(!v||st.includes(v));
+  return`<div class="col-md-3 col-6"><label class="form-label small">Description / élève</label>
+  <select class="form-select ${list?'':'d-none'}" id="f_stsel" onchange="stuSel(this.value)"><option value="">— Choisir un élève —</option>${st.map(n=>`<option value="${esc(n)}" ${n==v?'selected':''}>${stuLbl(n)}</option>`).join('')}<option value="__free">✎ Autre (saisie libre)…</option></select>
+  <input class="form-control ${list?'d-none':''}" id="f_desc" placeholder="Nom ou description" value="${esc(v)}">
+  <a href="#" class="small ${st.length&&cours&&!list?'':'d-none'}" id="f_stback" onclick="stuBack();return false">↩ choisir dans la liste</a></div>`}
+const cl=(e,c,on)=>e&&e.classList[on?'add':'remove'](c);
+function stuSel(v){const t=$('#f_desc');if(v=='__free'){cl($('#f_stsel'),'d-none',1);cl(t,'d-none',0);cl($('#f_stback'),'d-none',0);t.value='';t.focus()}else{t.value=v;const p=stuPrice(v),a=$('#f_amt');if(p>0&&a&&(String(a.value).trim()===''||a.dataset.auto==='1')){a.value=p;a.dataset.auto='1'}}}
+function stuBack(){cl($('#f_stsel'),'d-none',0);cl($('#f_desc'),'d-none',1);cl($('#f_stback'),'d-none',1);$('#f_stsel').value='';$('#f_desc').value=''}
+function stuCat(){const st=stuAll(),c=$('#f_cat'),s=$('#f_stsel'),t=$('#f_desc');if(!c||!s||!t)return;const cours=isCours(c.value),list=cours&&st.length&&(!t.value||st.includes(t.value));
+  cl(s,'d-none',!list);cl(t,'d-none',!!list);cl($('#f_stback'),'d-none',!(cours&&st.length&&!list));if(list)s.value=st.includes(t.value)?t.value:''}
+VW.stu=()=>{const r=SR(),st=stuAll(),rv=DB.list.flatMap(v=>v.rev).filter(x=>isCours(x.cat)&&inR(x.date,r)),
+  rows=st.map((n,i)=>{const L=rv.filter(x=>x.desc==n);return{n,i,c:L.length,t:L.reduce((s,x)=>s+x.amt,0),last:L.length?srt(L)[0].date:''}}),
+  lib=rv.filter(x=>!st.includes(x.desc)),tot=rows.reduce((s,x)=>s+x.t,0)+lib.reduce((s,x)=>s+x.amt,0);
+  return`<div class="card p-3 mb-3"><b class="mb-2"><i class="fa-solid fa-user-plus"></i> Ajouter des élèves</b><div class="row g-2 align-items-end">${inp('st_new','Nom(s) (séparés par une virgule ou un retour à la ligne)','','text','col-md-5 col-12')}${inp('st_price','Prix de la séance ('+D.s.cur+', facultatif)','','number','col-md-3 col-6')}<div class="col-md-3 col-6"><button class="btn btn-acc" onclick="stuAdd()"><i class="fa-solid fa-plus"></i> Ajouter</button></div></div>
+  <div class="small text-muted mt-2">Dans « Saisie du jour » et « Recettes », quand la catégorie contient « cours », la description devient une <b>liste déroulante</b> de ces élèves, avec l'option <b>« Autre (saisie libre) »</b> pour un nom absent de la liste. Si l'élève a un <b>prix de séance</b>, le <b>montant se remplit automatiquement</b> (vous pouvez le modifier ensuite).</div></div>
+  <div class="row g-2 mb-2">${ssel()}</div>
+  <div class="card mb-3"><div class="table-responsive"><table class="table table-cards mb-0"><thead><tr><th>Élève</th><th class="num">Prix / séance</th><th class="num">Séances</th><th class="num">Total encaissé</th><th>Dernière séance</th><th></th></tr></thead><tbody>
+  ${rows.length?rows.map(x=>`<tr><td><b>${esc(x.n)}</b></td><td class="num"><input type="number" step="any" min="0" inputmode="decimal" class="form-control form-control-sm d-inline-block" style="width:6.5rem" placeholder="—" value="${stuPrice(x.n)||''}" onchange="stuPriceSet(${x.i},this.value)" aria-label="Prix de la séance de ${esc(x.n)}"></td><td class="num">${x.c}</td><td class="num">${fm(x.t)}</td><td>${x.last?fd(x.last):'—'}</td><td class="num"><button class="btn btn-sm btn-light" onclick="stuRename(${x.i})" aria-label="Renommer ${esc(x.n)}"><i class="fa-solid fa-pen"></i></button> <button class="btn btn-sm btn-light text-danger" onclick="stuDel(${x.i})" aria-label="Retirer ${esc(x.n)}"><i class="fa-solid fa-trash"></i></button></td></tr>`).join(''):'<tr><td colspan="6" class="text-muted">Aucun élève pour le moment.</td></tr>'}
+  ${lib.length?`<tr><td><i>Autres (saisie libre)</i></td><td></td><td class="num">${lib.length}</td><td class="num">${fm(lib.reduce((s,x)=>s+x.amt,0))}</td><td>${fd(srt(lib)[0].date)}</td><td></td></tr>`:''}
+  </tbody><tfoot><tr class="fw-bold"><td>Total des cours (${esc(slabel(sy()))})</td><td></td><td class="num">${rv.length}</td><td class="num">${fm(tot)}</td><td></td><td></td></tr></tfoot></table></div></div>`};
 
-/* ---------- Type d'établissement et logo ---------- */
-const isEcole = x => (x && x.kind) !== 'cours'; // « École » accepte les vacances ; « Cours particulier » non
-function setLogo(file) { // image réduite (160 px max) et stockée avec l'école : elle suit la synchro
-  if (!file) return;
-  if (!/^image\//i.test(file.type || '')) return toast('Choisissez une image (PNG ou JPG)');
-  const url = URL.createObjectURL(file), img = new Image();
-  img.onload = () => {
-    const k = Math.min(1, 160 / Math.max(img.width, img.height)), w = Math.max(1, Math.round(img.width * k)), h = Math.max(1, Math.round(img.height * k));
-    const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(img, 0, 0, w, h);
-    URL.revokeObjectURL(url);
-    const s = sch(); s.logo = c.toDataURL('image/png'); s.logoAR = +(w / h).toFixed(3); save();
-    const pv = $('#logoPrev'), del = $('#logoDel'); if (pv) { pv.src = s.logo; pv.style.display = ''; } if (del) del.style.display = '';
-    toast('Logo enregistré');
-  };
-  img.onerror = () => { URL.revokeObjectURL(url); toast('Image illisible'); };
-  img.src = url;
-}
-function delLogo() {
-  const s = sch(); delete s.logo; delete s.logoAR; save();
-  const pv = $('#logoPrev'), del = $('#logoDel'); if (pv) pv.style.display = 'none'; if (del) del.style.display = 'none';
-  toast('Logo retiré');
-}
-const EXCELJS = 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
-const loadScript = src => new Promise((res, rej) => { if (window.ExcelJS) return res(); const t = document.createElement('script'); t.src = src; t.onload = res; t.onerror = () => rej(new Error('chargement impossible')); document.head.appendChild(t); });
-async function xlsLogo(sheets, file) { // Excel avec le logo (SheetJS ne sait pas mettre d'image : on utilise ExcelJS, chargé seulement ici)
-  const sc = sch(), m = /^data:image\/(png|jpeg);base64,/.exec(sc.logo || ''); if (!m) return false;
-  try { await loadScript(EXCELJS); } catch (e) { toast('Logo non inclus dans Excel (bibliothèque indisponible : connexion ?)'); return false; }
-  try {
-    const wb = new ExcelJS.Workbook(), img = wb.addImage({ base64: sc.logo, extension: m[1] }), h = 64, w = Math.min(180, Math.round(h * (sc.logoAR || 1)));
-    sheets.forEach(sh => {
-      const ws = wb.addWorksheet(sh.name.replace(/[\\/*?:\[\]]/g, ' ').slice(0, 31));
-      ws.columns = sh.cols.map(c => ({ width: c }));
-      for (let r = 1; r <= 3; r++) ws.getRow(r).height = 22;
-      ws.addImage(img, { tl: { col: 0, row: 0 }, ext: { width: w, height: h } });
-      let tc = 1, px = 0; while (px < w + 8 && tc <= sh.cols.length) { px += sh.cols[tc - 1] * 7 + 5; tc++; } // colonne où commence le texte, à droite du logo
-      const c1 = ws.getRow(1).getCell(tc), c2 = ws.getRow(2).getCell(tc);
-      c1.value = sc.name; c1.font = { bold: true, size: 16, color: { argb: 'FF1E2A52' } };
-      c2.value = sh.title; c2.font = { size: 12, color: { argb: 'FF1E2A52' } };
-      sh.rows.forEach((r, i) => {
-        const row = ws.getRow(5 + i);
-        r.forEach((v, c) => {
-          const cell = row.getCell(c + 1); cell.value = v;
-          if (i === 0) { cell.font = { bold: true, color: { argb: 'FFFFFFFF' } }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E2A52' } }; }
-          else {
-            if ((sh.num || []).includes(c) && typeof v === 'number' && (sh.total == null || i <= sh.total)) cell.numFmt = '#,##0.00';
-            if (sh.total === i) cell.font = { bold: true };
-            if (sh.grey && sh.grey.has(i)) cell.font = { italic: true, color: { argb: 'FF8A92A8' } }; // jour non compté
-            if (sh.hors && sh.hors.has(i)) { cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFECCD' } }; cell.font = { bold: true, color: { argb: 'FFA05A00' } }; } // hors emploi du temps
-          }
-        });
-      });
-    });
-    const buf = await wb.xlsx.writeBuffer();
-    await saveBlob(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), file);
-    return true;
-  } catch (e) { console.warn(e); toast('Excel avec logo impossible : export standard'); return false; }
-}
+/* ===== Tableau de bord & statistiques ===== */
+VW.dash=()=>{const r=range(),t=T(r),ms=monthly(),L=ms.map(x=>x.name.slice(0,4)),fs=fstat(),o=oilStat();
+  AF=()=>{ch('c1','bar',L,[{label:'Recettes',data:ms.map(x=>x.v)},{label:'Dépenses',data:ms.map(x=>x.e)}]);ch('c2','line',L,[{label:'Solde net (DH)',data:ms.map(x=>x.net)}]);const cs=catSum(D.exp,r);ch('c3','doughnut',Object.keys(cs),[{data:Object.values(cs)}]);
+    const kd=kmRows().filter(x=>x.ok&&inR(x.date,r)).slice(-60);ch('c4','bar',kd.map(x=>fd(x.date).slice(0,5)),[{label:'Km du jour',data:kd.map(x=>x.dist)}]);ch('c5','bar',L,[{label:'Km',data:ms.map(x=>x.km)}]);ch('c6','line',fs.cs.map(c=>fd(c.date)),[{label:'L/100 km',data:fs.cs.map(c=>c.l100)}]);ch('c7','line',L,[{label:'Carburant (DH)',data:ms.map(x=>x.fe)}])};
+  const sel=(v,l)=>`<option value="${v}" ${P.type==v?'selected':''}>${l}</option>`;
+  return`${bnr()}${gauge()}${budCard()}${costCard()}<div class="row g-2 mb-3 align-items-end"><div class="col-md-3 col-6"><label class="form-label small">Période</label><select class="form-select" onchange="P.type=this.value;render()">${sel('saison','Saison complète')}${sel('courant','Mois courant')}${sel('prec','Mois précédent')}${sel('custom','Période personnalisée')}</select></div>${ssel()}
+  ${P.type=='custom'?inp('p1','Du',P.from,'date','col-md-3 col-6','onchange="P.from=this.value;render()"')+inp('p2','Au',P.to,'date','col-md-3 col-6','onchange="P.to=this.value;render()"'):''}</div>
+  <div class="row g-3">${kp('Total recettes',fm(t.v))}${kp('Total dépenses',fm(t.e))}${kp('Solde net',fm(t.net),sgn(t.net))}${kp('Moyenne recettes / jour',fm(t.avv))}${kp('Moyenne dépenses / jour',fm(t.ave))}${kp('Kilométrage total',fn(t.km,' km'))}${kp('Moyenne km / jour',fn(t.avk,' km'))}${kp('Conso moyenne',fs.l100==null?'-':fn(fs.l100,' L/100 km'))}${kp('Autonomie estimée',fs.range==null?'-':fn(fs.range,' km'))}${kp('Prochaine vidange',o?fn(o.rem,' km restants'):'-',o?o.c:'')}</div>
+  <div class="row g-3 mt-1">${cb('c1','Recettes vs dépenses par mois')}${cb('c2','Évolution du solde net')}${cb('c3','Dépenses par catégorie')}${cb('c4','Kilométrage journalier (60 derniers jours)')}${cb('c5','Kilométrage mensuel')}${cb('c6','Consommation (L/100 km)')}${cb('c7','Dépenses de carburant')}</div>`};
+VW.stat=()=>{const ms=monthly(),r=SR(),t=T(r),a=avgs(ms),L=ms.map(x=>x.name.slice(0,4)),days={};
+  kmRows().filter(x=>x.ok&&inR(x.date,r)).forEach(x=>(days[x.date]=days[x.date]||{km:0,e:0,v:0}).km+=x.dist);D.exp.filter(x=>inR(x.date,r)).forEach(x=>(days[x.date]=days[x.date]||{km:0,e:0,v:0}).e+=x.amt);D.rev.filter(x=>inR(x.date,r)).forEach(x=>(days[x.date]=days[x.date]||{km:0,e:0,v:0}).v+=x.amt);
+  AF=()=>{ch('s1','bar',L,[{label:'Recettes',data:ms.map(x=>x.v)},{label:'Dépenses',data:ms.map(x=>x.e)}]);ch('s2','bar',L,[{label:'Km',data:ms.map(x=>x.km)}]);const ce=catSum(D.exp,r),cr=catSum(D.rev,r);ch('s3','doughnut',Object.keys(ce),[{data:Object.values(ce)}]);ch('s4','doughnut',Object.keys(cr),[{data:Object.values(cr)}]);ch('s5','line',L,[{label:'Carburant (DH)',data:ms.map(x=>x.fe)}]);ch('s6','line',L,[{label:'Solde net (DH)',data:ms.map(x=>x.net)}])};
+  return`<div class="row g-2 mb-3">${ssel()}</div><p class="text-muted small">Les moyennes ne portent que sur les mois (ou jours) contenant des données réelles, indicateur par indicateur. Les mois futurs vides sont affichés mais exclus.</p>
+  <div class="row g-3 mb-3">${kp('Recettes de la saison',fm(t.v))}${kp('Dépenses de la saison',fm(t.e))}${kp('Solde net de la saison',fm(t.net),sgn(t.net))}${kp('Total kilomètres',fn(t.km,' km'))}${kp('Recette mensuelle moyenne',fm(a.v))}${kp('Dépense mensuelle moyenne',fm(a.e))}${kp('Kilométrage mensuel moyen',fn(a.km,' km'))}${kp('Dépenses / km',t.epk==null?'-':fn(t.epk,' DH/km'))}${kp('Moyenne recettes / jour',fm(t.avv))}${kp('Moyenne dépenses / jour',fm(t.ave))}${kp('Moyenne km / jour',fn(t.avk,' km'))}${kp('Recettes / km',t.vpk==null?'-':fn(t.vpk,' DH/km'))}</div>
+  <div class="card mb-3"><div class="table-responsive"><table class="table table-cards mb-0"><thead><tr><th>Mois</th><th class="num">Kilométrage</th><th class="num">Dépenses</th><th class="num">Recettes</th><th class="num">Solde</th><th class="num">Carburant</th><th class="num">Dép./km</th><th class="num">Rec./km</th></tr></thead><tbody>
+  ${ms.map(x=>`<tr><td>${x.name}</td><td class="num">${x.ak?fn(x.km,' km'):'-'}</td><td class="num">${x.ae?fm(x.e):'-'}</td><td class="num">${x.av?fm(x.v):'-'}</td><td class="num">${x.ae||x.av?fm(x.net):'-'}</td><td class="num">${x.fe?fm(x.fe):'-'}</td><td class="num">${fn(x.epk)}</td><td class="num">${fn(x.vpk)}</td></tr>`).join('')}
+  </tbody><tfoot><tr class="fw-bold"><td>Total</td><td class="num">${fn(t.km,' km')}</td><td class="num">${fm(t.e)}</td><td class="num">${fm(t.v)}</td><td class="num">${fm(t.net)}</td><td class="num">${fm(t.fe)}</td><td class="num">${fn(t.epk)}</td><td class="num">${fn(t.vpk)}</td></tr><tr class="fw-bold"><td>Moyenne (mois actifs)</td><td class="num">${fn(a.km,' km')}</td><td class="num">${fm(a.e)}</td><td class="num">${fm(a.v)}</td><td colspan="4"></td></tr></tfoot></table></div></div>
+  ${costCard()}<div class="row g-3 mb-3">${cb('s1','Recettes vs dépenses')}${cb('s2','Kilométrage par mois')}${cb('s3','Dépenses par catégorie')}${cb('s4','Recettes par catégorie')}${cb('s5','Dépenses de carburant')}${cb('s6','Évolution du solde net')}</div>
+  <h2 class="sec">Résultat journalier (30 derniers jours d'activité)</h2><div class="card"><div class="table-responsive"><table class="table table-cards mb-0"><thead><tr><th>Date</th><th class="num">Km</th><th class="num">Dépenses</th><th class="num">Recettes</th><th class="num">Résultat</th></tr></thead><tbody>${Object.keys(days).sort().reverse().slice(0,30).map(d=>{const x=days[d];return`<tr><td>${fd(d)}</td><td class="num">${fn(x.km,' km')}</td><td class="num">${fm(x.e)}</td><td class="num">${fm(x.v)}</td><td class="num ${x.v-x.e<0?'text-danger':'text-success'}">${fm(x.v-x.e)}</td></tr>`}).join('')||'<tr><td colspan="5" class="text-center text-muted p-3">Aucune activité</td></tr>'}</tbody></table></div></div>`};
 
-/* ---------- Vacances / jours non travaillés : périodes et import CSV / Excel ---------- */
-const OFFLBL = { ferie: 'Férié', absent: 'Absent', vacances: 'Vacances' };
-const dow = d => new Date(d + 'T00:00:00').getDay();
-const dateRange = (a, b) => { const out = [], d = new Date(a + 'T00:00:00'), e = new Date(b + 'T00:00:00'); for (; d <= e; d.setDate(d.getDate() + 1)) out.push(iso(d.getFullYear(), d.getMonth(), d.getDate())); return out; };
-function contiguous(a, b) { // b suit a, éventuellement après un week-end
-  const d = new Date(a + 'T00:00:00');
-  for (;;) { d.setDate(d.getDate() + 1); const x = iso(d.getFullYear(), d.getMonth(), d.getDate()); if (x === b) return true; if (x > b || ![0, 6].includes(d.getDay())) return false; }
-}
-function offPeriods() { // jours off de l'école et de l'année affichées, regroupés en périodes
-  const l = db.off.filter(o => o.school === db.current && o.date.startsWith(Y + '-')).sort((a, b) => a.date.localeCompare(b.date)), out = [];
-  l.forEach(o => { const last = out[out.length - 1]; if (last && last.type === o.type && contiguous(last.to, o.date)) { last.to = o.date; last.n++; } else out.push({ type: o.type, from: o.date, to: o.date, n: 1 }); });
-  return out;
-}
-function applyOff(items, label, extra) { // items : [{school, date, type}]
-  const key = i => i.school + '|' + i.date, uniq = new Map(items.map(i => [key(i), i]));
-  if (!uniq.size) return toast('Aucun jour à enregistrer'), false;
-  const clash = [...uniq.values()].filter(i => db.sessions.some(x => x.school === i.school && x.date === i.date)).length;
-  if (!confirm(`${uniq.size} jour(s) : ${label}.` + (clash ? `\n${clash} séance(s) déjà saisie(s) ces jours-là seront supprimées.` : '') + (extra ? '\n' + extra : '') + '\n\nContinuer ?')) return false;
-  db.off = db.off.filter(o => !uniq.has(key(o)));
-  db.sessions = db.sessions.filter(x => !uniq.has(key(x)));
-  uniq.forEach(i => db.off.push({ school: i.school, date: i.date, type: i.type }));
-  save(); render(); toast(uniq.size + ' jour(s) enregistré(s)'); return true;
-}
-function addPeriod() {
-  const a = $('#vf').value, b = $('#vt').value || a, type = $('#vtype').value, skip = $('#vwe').checked;
-  if (type === 'vacances' && !isEcole(sch())) return toast('Pas de vacances pour un cours particulier');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(a) || !/^\d{4}-\d{2}-\d{2}$/.test(b) || b < a) return toast('Dates invalides');
-  const days = dateRange(a, b); if (days.length > 366) return toast('Période trop longue (366 jours maximum)');
-  applyOff(days.filter(d => !(skip && days.length > 1 && [0, 6].includes(dow(d)))).map(date => ({ school: db.current, date, type })), `${OFFLBL[type]} du ${frDate(a)} au ${frDate(b)}`);
-}
-function delPeriod(from, to, type) {
-  if (!confirm(`Supprimer cette période (${OFFLBL[type]}) ?`)) return;
-  db.off = db.off.filter(o => !(o.school === db.current && o.type === type && o.date >= from && o.date <= to));
-  save(); render();
-}
-// --- lecture des fichiers
-function parseCSV(text) {
-  text = text.replace(/^\uFEFF/, '');
-  const first = text.split(/\r?\n/, 1)[0] || '', cnt = c => first.split(c).length - 1;
-  const delim = [';', '\t', ','].map(c => [c, cnt(c)]).sort((a, b) => b[1] - a[1])[0][0], rows = []; let row = [], cell = '', q = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; }
-    else if (c === '"') q = true;
-    else if (c === delim) { row.push(cell); cell = ''; }
-    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cell); cell = ''; rows.push(row); row = []; }
-    else cell += c;
-  }
-  if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
-  return rows.filter(r => r.some(x => String(x).trim() !== ''));
-}
-const validDay = (y, mo, d) => { const t = new Date(y, mo - 1, d); return t.getFullYear() === y && t.getMonth() === mo - 1 && t.getDate() === d ? iso(y, mo - 1, d) : null; };
-function toISODate(v) { // date Excel (numéro de série), texte AAAA-MM-JJ ou JJ/MM/AAAA
-  if (v instanceof Date) return iso(v.getFullYear(), v.getMonth(), v.getDate());
-  if (typeof v === 'number') { if (v < 20000 || v > 80000) return null; const d = new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 864e5); return iso(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()); }
-  const t = String(v == null ? '' : v).trim(); let m;
-  if ((m = t.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/))) return validDay(+m[1], +m[2], +m[3]);
-  if ((m = t.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})/))) return validDay(+m[3] < 100 ? +m[3] + 2000 : +m[3], +m[2], +m[1]);
-  return null;
-}
-const normH = t => String(t == null ? '' : t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]/g, '');
-const normS = t => String(t == null ? '' : t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
-function rowsToOff(rows, skipWe = true) { // -> { items, errors, lines }
-  const idx = { s: 0, e: 1, t: 2, c: 3 }, errors = [], items = []; let start = 0, lines = 0;
-  if (rows.length && !rows[0].some(c => toISODate(c))) { // 1re ligne = en-têtes
-    start = 1; const h = rows[0].map(normH), find = names => h.findIndex(x => names.includes(x));
-    idx.s = find(['debut', 'datedebut', 'datededebut', 'du', 'from', 'start', 'date']); idx.e = find(['fin', 'datefin', 'datedefin', 'au', 'to', 'end']);
-    idx.t = find(['type', 'statut', 'nature']); idx.c = find(['ecole', 'etablissement', 'school']);
-    if (idx.s < 0) return { items, errors: ['colonne « Début » introuvable'], lines };
-  }
-  rows.slice(start).forEach((r, i) => {
-    const n = i + start + 1, a = toISODate(r[idx.s]), eRaw = idx.e >= 0 ? r[idx.e] : '', b = String(eRaw == null ? '' : eRaw).trim() === '' ? a : toISODate(eRaw);
-    if (!a || !b || b < a) return errors.push(`ligne ${n} : dates invalides`);
-    const tr = idx.t >= 0 ? normH(r[idx.t]) : '', type = !tr || tr.includes('vac') || tr.includes('conge') ? 'vacances' : tr.includes('feri') ? 'ferie' : tr.includes('abs') ? 'absent' : null;
-    if (!type) return errors.push(`ligne ${n} : type inconnu « ${r[idx.t]} »`);
-    const sc = idx.c >= 0 ? normS(r[idx.c]) : '';
-    let schools = !sc ? [db.current] : ['toutes', 'tous', 'all', '*'].includes(sc) ? db.schools.map(x => x.id) : db.schools.filter(x => normS(x.name) === sc).map(x => x.id);
-    if (!schools.length) return errors.push(`ligne ${n} : école inconnue « ${r[idx.c]} »`);
-    if (type === 'vacances') { const ok = schools.filter(id => isEcole(db.schools.find(x => x.id === id))); if (!ok.length) return errors.push(`ligne ${n} : pas de vacances pour un cours particulier`); schools = ok; }
-    const days = dateRange(a, b); if (days.length > 366) return errors.push(`ligne ${n} : période trop longue`);
-    lines++; days.filter(d => !(skipWe && days.length > 1 && [0, 6].includes(dow(d)))).forEach(date => schools.forEach(school => items.push({ school, date, type })));
-  });
-  return { items, errors, lines };
-}
-async function importOff(file) {
-  if (!file) return;
-  try {
-    let rows;
-    if (/\.(csv|txt)$/i.test(file.name)) {
-      const buf = await file.arrayBuffer(); let t = new TextDecoder('utf-8').decode(buf);
-      if (t.includes('\uFFFD')) t = new TextDecoder('windows-1252').decode(buf); // CSV Excel français
-      rows = parseCSV(t);
-    } else {
-      if (typeof XLSX === 'undefined') return toast('Lecteur Excel indisponible (hors ligne ?)');
-      const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
-      rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' }).filter(r => r.some(x => String(x).trim() !== ''));
-    }
-    const { items, errors, lines } = rowsToOff(rows, $('#vwe') ? $('#vwe').checked : true);
-    if (!items.length) return toast(errors.length ? 'Import impossible : ' + errors[0] : 'Fichier vide');
-    applyOff(items, `${lines} ligne(s) importée(s) depuis ${file.name}`, errors.length ? `${errors.length} ligne(s) ignorée(s) : ${errors.slice(0, 3).join(' ; ')}` : '');
-  } catch (e) { console.warn(e); toast('Fichier illisible'); }
-}
-function modeleVacances() {
-  saveBlob(new Blob(['\uFEFF' + 'Début;Fin;Type;École\r\n2025-04-14;2025-04-25;Vacances;\r\n2025-05-01;;Férié;\r\n2025-06-19;2025-06-20;Absent;Toutes\r\n'], { type: 'text/csv;charset=utf-8' }), 'modele-vacances.csv');
-}
-function vacancesCard() {
-  const ec = isEcole(sch()), per = offPeriods(), badge = t => t === 'vacances' ? 'bg-info text-dark' : t === 'ferie' ? 'bg-secondary' : 'bg-warning text-dark';
-  const list = per.length ? `<ul class="list-unstyled mb-0 mt-3">${per.map(x => `<li class="d-flex align-items-center gap-2 py-1 border-top flex-wrap"><span class="badge ${badge(x.type)}">${OFFLBL[x.type]}</span><span>${x.from === x.to ? frDate(x.from) : frDate(x.from) + ' → ' + frDate(x.to)}</span><small class="text-muted">${x.n} jour(s)</small><button class="btn btn-sm btn-outline-danger ms-auto" onclick="delPeriod('${x.from}','${x.to}','${x.type}')"><i class="fa-solid fa-trash"></i></button></li>`).join('')}</ul>` : `<small class="text-muted d-block mt-3">Aucune période enregistrée pour ${Y}.</small>`;
-  return `<div class="cardx mt-3"><h6>${ec ? 'Vacances et jours non travaillés' : 'Jours non travaillés (férié / absent)'} — ${esc(sch().name)}</h6>
-    <small class="text-muted d-block mb-2">Ces jours ne sont pas comptés et « Remplir le mois » les saute.${ec ? '' : ' <b>Cours particulier : pas de vacances</b> (vous pouvez travailler pendant les vacances) ; changez le type de l\'école dans « École sélectionnée » si besoin.'}</small>
-    <div class="row g-2 align-items-end"><div class="col-6 col-md-3"><label>Type</label><select id="vtype" class="form-select">${ec ? '<option value="vacances">Vacances</option>' : ''}<option value="ferie">Férié</option><option value="absent">Absent</option></select></div>
-    <div class="col-6 col-md-3"><label>Du</label><input id="vf" type="date" class="form-control"></div>
-    <div class="col-6 col-md-3"><label>Au</label><input id="vt" type="date" class="form-control"></div>
-    <div class="col-6 col-md-3"><button class="btn btn-tq w-100" onclick="addPeriod()">Ajouter la période</button></div>
-    <div class="col-12"><label class="small"><input type="checkbox" id="vwe" checked> Ignorer le samedi et le dimanche</label></div></div>
-    <hr><div class="d-flex gap-2 flex-wrap align-items-center"><label class="btn btn-outline-secondary btn-sm m-0"><i class="fa-solid fa-file-import"></i> Importer CSV / Excel<input type="file" accept=".csv,.txt,.xlsx,.xls" hidden onchange="importOff(this.files[0]);this.value=''"></label>
-    <button class="btn btn-outline-secondary btn-sm" onclick="modeleVacances()"><i class="fa-solid fa-download"></i> Modèle CSV</button></div>
-    <small class="text-muted d-block mt-2">Colonnes : <b>Début</b>, <b>Fin</b> (facultative), <b>Type</b> (Vacances / Férié / Absent), <b>École</b> (facultative : vide = école sélectionnée, « Toutes » = toutes les écoles). Dates : AAAA-MM-JJ ou JJ/MM/AAAA.</small>${list}</div>`;
-}
+/* ===== Exports Excel & PDF ===== */
+function sheet(k,r){const a=sheet0(k,r);a[1]=a[1].map(cu);return a}
+function sheet0(k,r){const S=a=>srt(a.filter(x=>inR(x.date,r)),1),n=(a,i)=>a[i];
+  if(k=='exp'||k=='rev')return[k=='exp'?'Dépenses':'Recettes',['Date','Catégorie','Description','Montant (DH)','Notes'],S(D[k]).map(x=>[fd(x.date),x.cat,x.desc,x.amt,x.note]),[3],[3]];
+  if(k=='km')return['Kilométrage',['Date','Relevé précédent','Compteur (km)','Distance (km)'],kmRows().filter(x=>inR(x.date,r)).map(x=>[fd(x.date),x.prev,x.odo,x.dist]),[],[3]];
+  if(k=='fuel')return['Pleins',['Date','Compteur (km)','Litres','Montant (DH)','Prix/L (DH)','Type'],S(D.fuel).map(x=>[fd(x.date),x.odo,x.liters,x.amt,x.ppl,x.full?'Complet':'Partiel']),[3,4],[2,3]];
+  if(k=='cyc')return['Consommation',['Date','Compteur (km)','Distance (km)','Litres','L/100 km','km/L','Coût (DH)','DH/km'],cycles().filter(x=>inR(x.date,r)).map(x=>[fd(x.date),x.odo,x.dist,x.l,x.l100,x.kml,x.cost,x.cpk]),[6,7],[2,3,6]];
+  if(k=='oil')return['Vidanges',['Date','Compteur (km)','Intervalle (km)','Huile','Montant (DH)'],S(D.oil).map(x=>[fd(x.date),x.odo,x.ivl,x.type,x.amt]),[4],[4]];
+  return['Statistiques',['Mois','Km','Dépenses (DH)','Recettes (DH)','Solde (DH)','Carburant (DH)','Dép./km','Rec./km'],monthly().map(x=>[x.name,x.km,x.e,x.v,x.net,x.fe,x.epk,x.vpk]),[2,3,4,5],[1,2,3,4,5]]}
+function xl(keys,name,r=ALL){const wb=XLSX.utils.book_new();keys.forEach(k=>{const[n,h,rows,money,tot]=sheet(k,r),tr=h.map((_,i)=>i==0?'Total':tot.includes(i)?rows.reduce((s,x)=>s+(+x[i]||0),0):''),ws=XLSX.utils.aoa_to_sheet([h,...rows,tr]);
+  ws['!cols']=h.map((x,i)=>({wch:Math.max(x.length,...rows.map(q=>String(q[i]??'').length))+3}));
+  for(let q=1;q<=rows.length+1;q++)money.forEach(c=>{const a=ws[XLSX.utils.encode_cell({r:q,c})];if(a&&typeof a.v=='number')a.z='#,##0.00 "'+D.s.cur+'"'});XLSX.utils.book_append_sheet(wb,ws,n)});
+  XLSX.writeFile(wb,name+'-'+slug(D.s.veh)+'-'+today()+'.xlsx')}
+const monthR=()=>{const k=RMv();return[k+'-01',k+'-31']};
+function pdfBuild(k){const{jsPDF}=window.jspdf,d=new jsPDF();let y=34;const now=new Date(),r=k=='oil'?ALL:k=='mois'?monthR():SR(),t=T(r),ti={mois:'Rapport financier mensuel',saison:'Rapport saisonnier complet',exp:'Détail des dépenses',rev:'Détail des recettes',km:'Rapport kilométrage',fuel:'Rapport carburant',oil:'Historique des vidanges'}[k],per=k=='mois'?MN[+RMv().slice(5,7)-1]+' '+RMv().slice(0,4):k=='oil'?'Historique complet':slabel(sy()),cl=s=>String(s).replace(/[\u202f\u00a0]/g,' ');
+  d.setFillColor(20,33,61);d.rect(0,0,210,24,'F');d.setTextColor(255);d.setFontSize(15);d.setFont('helvetica','bold');d.text('MOTOR MANAGER PRO',14,15);d.setFontSize(9);d.setFont('helvetica','normal');d.text(ti,196,15,{align:'right'});d.setTextColor(0);
+  const txt=(s,b,z)=>{if(y>282){d.addPage();y=18}d.setFont('helvetica',b?'bold':'normal');d.setFontSize(z||10);d.text(cl(s),14,y);y+=z?8:6};
+  txt(D.s.veh+'  |  '+per+'  |  Généré le '+fd(today()),0,9);y+=2;
+  [['Recettes',fm(t.v)],['Dépenses',fm(t.e)],['Solde net',fm(t.net)],['Kilomètres',fn(t.km,' km')],['Carburant',fm(t.fe)],['Dépenses/km',fn(t.epk,' DH/km')],['Recettes/km',fn(t.vpk,' DH/km')]].forEach(x=>txt(x[0]+' : '+x[1],1));y+=3;
+  if(k=='saison'){const c=costStat();[['Coût carburant',fm(c.c.Carburant)],['Coût entretien et vidange',fm(c.c.Entretien)],['Coût assurance',fm(c.c.Assurance)],['Coût total au km',c.cpk==null?'-':fn(c.cpk,' DH/km')]].forEach(x=>txt(x[0]+' : '+x[1],1));if(c.live)txt('Projection fin de saison : '+fm(c.pt)+' pour '+fn(c.pk,' km'),1);y+=3}
+  const al=alertsList();if((k=='saison'||k=='mois')&&al.length){txt('Entretien à prévoir :',1);al.forEach(x=>txt('- '+x.q.name+' ('+x.s.lbl.toLowerCase()+(x.s.nd?', échéance '+fd(x.s.nd):'')+')',0));y+=3}
+  if(k=='saison'||k=='mois'){const ms=monthly(),c=document.createElement('canvas');c.width=900;c.height=360;const cc=new Chart(c,{type:'bar',data:{labels:ms.map(x=>x.name.slice(0,4)),datasets:[{label:'Recettes',data:ms.map(x=>x.v),backgroundColor:'#1f6f8b'},{label:'Dépenses',data:ms.map(x=>x.e),backgroundColor:'#e07a5f'}]},options:{animation:false,responsive:false}});const im=c.toDataURL('image/png');cc.destroy();d.addImage(im,'PNG',14,y,180,72);y+=78}
+  const keys={mois:['exp','rev'],saison:['stat'],exp:['exp'],rev:['rev'],km:['km'],fuel:['fuel','cyc'],oil:['oil']}[k];
+  keys.forEach(s=>{const[n,h,rows,,tot]=sheet(s,r),w=182/h.length;y+=2;txt(n,1,11);
+    const line=(a,b)=>{if(y>284){d.addPage();y=18}d.setFont('helvetica',b?'bold':'normal');d.setFontSize(8);a.forEach((c,i)=>{const x=14+w*i;typeof c=='number'?d.text(cl(nf.format(c)),x+w-2,y,{align:'right'}):d.text(cl(c??'').slice(0,Math.floor(w/1.8)),x,y)});y+=5.5};
+    line(h,1);rows.forEach(q=>line(q));line(h.map((_,i)=>i==0?'Total':tot.includes(i)?rows.reduce((s2,x)=>s2+(+x[i]||0),0):''),1)});
+  return{d,name:'motor-manager-'+slug(D.s.veh)+'-'+k+'-'+today()+'.pdf',txt:waSummary(k,per,t)}}
+VW.rep=()=>{const b=(f,l,i)=>`<button class="btn btn-outline-dark btn-sm me-1 mb-1" onclick="${f}"><i class="fa-solid fa-${i}"></i> ${l}</button>`;
+  const xb=(l,ks,n,r)=>b(`xl(${JSON.stringify(ks).replace(/"/g,"'")},'${n}',${r})`,l,'file-excel');
+  return`<div class="row g-3"><div class="col-lg-6"><div class="card p-3 h-100"><b>Exports Excel</b><p class="small text-muted">Tri chronologique, formats monétaires et dates, totaux, colonnes ajustées.</p>${xb('Rapport complet',['exp','rev','km','fuel','cyc','oil','stat'],'rapport-complet','ALL')}${xb('Rapport mensuel',['exp','rev','km','fuel','cyc','oil'],'rapport-mensuel','monthR()')}${xb('Rapport saisonnier',['exp','rev','km','fuel','cyc','oil','stat'],'rapport-saisonnier','SR()')}${xb('Dépenses',['exp'],'depenses','ALL')}${xb('Recettes',['rev'],'recettes','ALL')}${xb('Kilométrage',['km'],'kilometrage','ALL')}${xb('Consommation carburant',['fuel','cyc'],'carburant','ALL')}${xb('Vidanges',['oil'],'vidanges','ALL')}</div></div>
+  <div class="col-lg-6"><div class="card p-3 h-100"><b>Rapports PDF</b><p class="small text-muted">Indicateurs, graphique (rapports mensuel et saisonnier), coût au km, entretien à prévoir, tableaux et totaux. Le mois choisi vaut aussi pour l'export Excel mensuel.</p><div class="row g-2 mb-2"><div class="col-md-4 col-6"><label class="form-label small">Mois (rapport mensuel)</label><input type="month" class="form-control" value="${RMv()}" onchange="RM=this.value;render()"></div>${ssel()}</div>${b("pdf('mois')",'Mensuel','file-pdf')}${b("pdf('saison')",'Saisonnier','file-pdf')}${b("pdf('exp')",'Dépenses','file-pdf')}${b("pdf('rev')",'Recettes','file-pdf')}${b("pdf('km')",'Kilométrage','file-pdf')}${b("pdf('fuel')",'Carburant','file-pdf')}${b("pdf('oil')",'Vidanges','file-pdf')}
+  <hr class="my-3"><b><i class="fa-brands fa-whatsapp"></i> Partager sur WhatsApp</b><p class="small text-muted mt-1">Sur téléphone, le menu de partage s'ouvre avec le PDF joint : choisissez WhatsApp. Sinon le PDF est téléchargé et WhatsApp s'ouvre avec le résumé : joignez simplement le fichier.</p>${b("pdfShare('mois')",'PDF mensuel','share-nodes')}${b("pdfShare('saison')",'PDF saisonnier','share-nodes')}${b("waText('mois')",'Résumé mensuel (texte)','comment')}${b("waText('saison')",'Résumé saisonnier (texte)','comment')}</div></div></div>`};
 
-function todayCard() {
-  const dt = iso(now.getFullYear(), now.getMonth(), now.getDate()), cs = mine().find(s => s.date === dt), o = offOf(dt), plan = planOf(dt);
-  const st = o ? (OFFLBL[o.type] || 'Absent') : cs ? fmtH(cs.hours) + ' h — ' + fmt(inc(cs)) + ' DH' : 'Non renseigné';
-  const b = h => `<button class="btn btn-sm btn-tq" onclick="setSession('${dt}',${h})">${h} h</button>`;
-  return `<div class="cardx mb-3"><div class="d-flex flex-wrap align-items-center gap-2"><div class="me-auto"><small class="text-muted">Aujourd'hui · ${wd(dt)} ${now.getDate()} ${MOIS[now.getMonth()]}</small><div class="fw-semibold">${st}</div></div>
-    ${plan ? `<button class="btn btn-sm btn-gold" onclick="setSession('${dt}',${plan})">Emploi du temps (${fmtH(plan)} h)</button>` : ''}${b(2)}${b(4)}
-    <button class="btn btn-sm btn-outline-secondary" onclick="askToday('${dt}')">Autre</button>
-    <button class="btn btn-sm btn-outline-secondary" onclick="setOff('${dt}','absent')">Absent</button><button class="btn btn-sm btn-outline-secondary" onclick="setOff('${dt}','ferie')">Férié</button>
-    ${cs || o ? `<button class="btn btn-sm btn-outline-danger" onclick="clearDay('${dt}')"><i class="fa-solid fa-xmark"></i></button>` : ''}</div></div>`;
-}
-const payKey = (y, m) => `${db.current}|${y}-${pad(m + 1)}`;
-const paidOf = (y, m) => { const p = db.pay[payKey(y, m)]; return p && p.paid ? +p.amount : 0; };
-const due = y => monthTotals(y).reduce((a, t, m) => a + Math.max(0, t.i - paidOf(y, m)), 0); // reste à encaisser
-function setPay(on) {
-  const k = payKey(Y, M);
-  if (!on) { delete db.pay[k]; save(); return render(); }
-  const t = sum(byMonth(Y, M)), amount = parseFloat(prompt('Montant reçu (DH) :', t.i));
-  if (!(amount >= 0)) return;
-  const date = prompt('Date de réception (AAAA-MM-JJ) :', iso(now.getFullYear(), now.getMonth(), now.getDate()));
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) return toast('Date invalide');
-  db.pay[k] = { paid: true, date, amount }; save(); render(); toast('Paiement enregistré');
-}
+/* ===== Sauvegarde locale JSON ===== */
+const APP_VER='2026.12.07';
+/* Un seul véhicule : format v2, lisible par TOUTES les versions de l'app. Plusieurs véhicules : format v3 (versions récentes uniquement). */
+const snapshot=()=>{const vs=DB.list.map(v=>{const d=JSON.parse(JSON.stringify(v));delete d.s.gh;return d}),b={app:'motor-manager-pro',exportedAt:new Date().toISOString(),appVersion:APP_VER};return vs.length==1?{...b,version:2,data:vs[0]}:{...b,version:3,data:{act:DB.act,vehicles:vs}}};
+const hash=o=>{const s=JSON.stringify(o);let h=5381;for(let i=0;i<s.length;i++)h=(h*33^s.charCodeAt(i))>>>0;return h+':'+s.length};
+const validV=d=>d&&d.s&&['km','exp','rev','fuel','oil'].every(k=>Array.isArray(d[k]))&&Array.isArray(d.s.ce)&&Array.isArray(d.s.cr);
+const badB=o=>o&&o.app=='motor-manager-pro'&&o.version>3?'Cette sauvegarde vient d\'une version plus récente de l\'application : mettez cet appareil à jour (Sauvegarde › Mettre à jour l\'application) puis réessayez':'Sauvegarde invalide ou version non prise en charge';
+function validB(o){return o&&o.app=='motor-manager-pro'&&typeof o.version=='number'&&o.version<=3&&o.data&&(o.version>=3?Array.isArray(o.data.vehicles)&&o.data.vehicles.length>0&&o.data.vehicles.every(validV):validV(o.data))}
+function restore(o,src,fromGh){if(!validB(o))return toast(badB(o),1);const vs=o.version>=3?o.data.vehicles:[o.data],c=k=>vs.reduce((a,v)=>a+v[k].length,0);
+  if(!confirm('Restaurer la sauvegarde '+src+' du '+new Date(o.exportedAt).toLocaleString('fr-FR')+' ?\n\n'+vs.length+' véhicule'+(vs.length>1?'s':'')+' : '+c('km')+' relevés, '+c('exp')+' dépenses, '+c('rev')+' recettes, '+c('fuel')+' pleins, '+c('oil')+' vidanges.\n\nLes données actuelles de cet appareil seront REMPLACÉES.'+(D.s.gh.sync?'\n\nSynchronisation ACTIVE : ce qui est absent de cette sauvegarde sera aussi supprimé sur vos autres appareils.':'')))return;
+  const list=vs.map(v=>{const d=merge(def(),v);d.id=sid(v.id)||uid();return d}),act=o.version>=3&&list.some(v=>v.id==o.data.act)?o.data.act:list[0].id;
+  DB={v:3,act,list,gh:DB.gh};D=list.find(v=>v.id==act);linkGh();SY=null;Object.keys(E).forEach(k=>E[k]=null);save(true);if(fromGh){M.hash=hash(snapshot().data);M.dirty=false}else{M.dirty=true}saveM();render();toast('Données restaurées : statistiques recalculées')}
+function jsonOut(){M.local=new Date().toISOString();saveM();const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(snapshot(),null,1)],{type:'application/json'}));a.download='motor-manager-backup-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);if(V=='bak')render()}
+function jsonIn(i){const f=i.files[0];if(!f)return;f.text().then(t=>{try{restore(JSON.parse(t),f.name)}catch(e){toast('Fichier JSON illisible',1)}});i.value=''}
+function resetAll(){if(prompt((D.s.gh.sync||SB.sync?'La synchronisation est ACTIVE : les données seront aussi effacées sur vos autres appareils.\n\n':'')+'Cette action efface TOUTES les données locales (tous les véhicules). Tapez SUPPRIMER pour confirmer.')!=='SUPPRIMER')return;const d=def();d.id=uid();DB={v:3,act:d.id,list:[d],gh:DB.gh};D=d;linkGh();SY=null;save();render();toast('Données réinitialisées')}
+VW.bak=()=>{AF=()=>{storageInfo();offlineInfo()};const g=D.s.gh,t=tok(),fo=(v,l)=>`<option value="${v}" ${g.freq==v?'selected':''}>${l}</option>`;
+  return`<div class="card p-3 mb-3"><b>Sauvegarde locale (JSON, tous les véhicules)</b><p class="small text-muted">Dernier export : ${M.local?new Date(M.local).toLocaleString('fr-FR'):'jamais'}. Le jeton GitHub n'est jamais inclus.<br>Version de l'application : <b>${APP_VER}</b> · format de sauvegarde ${DB.list.length>1?'v3 (plusieurs véhicules : les anciennes versions ne peuvent pas la lire)':'v2 (lisible par toutes les versions)'}.</p><div id="stinfo" class="small mb-1"></div><div id="offinfo" class="small mb-1"></div><button class="btn btn-outline-secondary btn-sm mb-2" onclick="prepOffline()"><i class="fa-solid fa-plane"></i> Préparer le mode hors ligne</button>
+  <div><button class="btn btn-outline-dark btn-sm me-1 mb-1" onclick="jsonOut()"><i class="fa-solid fa-download"></i> Télécharger</button><label class="btn btn-outline-dark btn-sm me-1 mb-1"><i class="fa-solid fa-upload"></i> Restaurer un fichier<input type="file" accept=".json" hidden onchange="jsonIn(this)"></label><button class="btn btn-outline-secondary btn-sm me-1 mb-1" onclick="mmpRepair()" title="Vide le cache de l'application (pas vos données) et recharge la dernière version"><i class="fa-solid fa-arrows-rotate"></i> Mettre à jour l'application</button><button class="btn btn-outline-danger btn-sm mb-1" onclick="resetAll()"><i class="fa-solid fa-trash"></i> Réinitialiser</button></div></div>
+  <div class="card p-3 mb-3"><b><i class="fa-brands fa-github"></i> Sauvegardes GitHub datées</b><div class="alert alert-info small my-2">Chaque sauvegarde crée un <b>nouveau fichier daté</b> (ex. <code>motor-manager_2026-11-22_21-40-05.json</code>) dans le dossier choisi : aucune ne remplace la précédente, donc <b>aucun conflit</b>. En mode « Quotidienne », une sauvegarde est faite automatiquement chaque jour à l'ouverture de l'application, si des données ont changé depuis la dernière. Pour restaurer, ouvrez la liste et <b>choisissez la sauvegarde voulue</b>. Vous pouvez aussi supprimer les anciennes : automatiquement après la durée choisie (après chaque sauvegarde réussie), avec « Supprimer les anciennes », ou une par une avec la corbeille. Le nettoyage conserve toujours les 5 plus récentes et ne touche que les fichiers créés par l\'application (<code>motor-manager_date_heure.json</code>).</div><div id="ghst" class="my-2">${ghStatus()}</div>
+  <div class="alert alert-warning small py-2">Le stockage du navigateur (LocalStorage) n'est pas chiffré : le jeton enregistré ici est accessible à toute personne ayant accès à ce navigateur. Une application sans serveur ne peut pas protéger un secret comme le ferait un serveur. Utilisez un dépôt <b>privé</b> et un jeton « fine-grained » limité à ce seul dépôt, avec la permission « Contents : Read and write ».</div>
+  <div class="row g-2">${inp('gh_owner','Utilisateur / propriétaire',g.owner)}${inp('gh_repo','Nom du dépôt',g.repo)}${inp('gh_branch','Branche',g.branch)}${inp('gh_dir','Dossier des sauvegardes',bdir(g))}
+  <div class="col-md-3 col-6"><label class="form-label small">Sauvegarde automatique</label><select class="form-select" id="gh_freq">${fo('daily','Quotidienne (automatique)')}${fo('weekly','Hebdomadaire (automatique)')}${fo('manual','Manuelle uniquement')}</select></div>
+  <div class="col-md-3 col-6"><label class="form-label small">Suppression des anciennes sauvegardes</label><select class="form-select" id="gh_keep">${[[0,'Jamais (tout conserver)'],[30,'Après 30 jours'],[60,'Après 60 jours'],[90,'Après 90 jours'],[180,'Après 6 mois'],[365,'Après 1 an']].map(o=>`<option value="${o[0]}" ${(+g.keep||0)==o[0]?'selected':''}>${o[1]}</option>`).join('')}</select></div>
+  
+  <div class="col-md-6"><label class="form-label small">Jeton d'accès personnel — actuel : <b>${t?'••••••••••••'+esc(t.slice(-4)):'aucun'}</b></label><input class="form-control" id="gh_tok" type="password" autocomplete="off" placeholder="Coller un jeton pour enregistrer ou remplacer"></div></div>
+  <div class="mt-3"><button class="btn btn-outline-dark btn-sm me-1 mb-1" onclick="ghCfg(true)">Enregistrer la configuration</button><button class="btn btn-outline-dark btn-sm me-1 mb-1" onclick="ghTest()"><i class="fa-solid fa-plug"></i> Tester la connexion</button><button class="btn btn-acc btn-sm me-1 mb-1" onclick="ghCfg();ghPush(true)"><i class="fa-solid fa-cloud-arrow-up"></i> Sauvegarder maintenant</button><button class="btn btn-outline-dark btn-sm me-1 mb-1" onclick="ghList()"><i class="fa-solid fa-clock-rotate-left"></i> Voir les sauvegardes et restaurer</button><button class="btn btn-outline-danger btn-sm me-1 mb-1" onclick="ghCfg();ghPrune(true)"><i class="fa-solid fa-broom"></i> Supprimer les anciennes</button><button class="btn btn-outline-danger btn-sm mb-1" onclick="tokDel()">Supprimer le jeton</button></div>
+  <div id="blist" class="mt-3"></div>
+  <div class="small text-muted mt-2">Pour révoquer le jeton côté GitHub : Settings › Developer settings › Personal access tokens. L'application reste utilisable sans GitHub ; les données restent d'abord dans ce navigateur.</div></div>${syncCard()}${supCard()}`};
 
-/* ---------- Synchronisation entre appareils (fichier partagé sur GitHub) ----------
-   Vos données ne changent pas de forme : chaque élément (école, séance, jour férié/absence, paiement) est repéré par sa clé
-   (ex. école + date) et reçoit une date de dernière modification, gardée à part (suiviHeuresSyncMeta).
-   Fusion : pour chaque élément, la modification la plus récente gagne ; les suppressions sont propagées.
-   Hors ligne : tout reste sur l'appareil et part au retour d'internet. */
-const SYNC_FILE = '/sync/data.json', SMK = 'suiviHeuresSyncMeta';
-let smeta = null, syncTimer, syncBusy = false, syncAgain = false, syncState = 'idle', pendingRender = false, lastTry = 0, syncLast = +localStorage.getItem('suiviHeuresLastSync') || 0;
-const hhmm = t => { const d = new Date(t); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
-const enc = o => btoa(unescape(encodeURIComponent(JSON.stringify(o))));
-const dec = c => JSON.parse(decodeURIComponent(escape(atob(c.replace(/\n/g, '')))));
-const saveMeta = () => { try { localStorage.setItem(SMK, JSON.stringify(smeta)); } catch (e) {} };
-const stableSched = o => Object.keys(o || {}).sort().map(k => [k, +o[k]]);
-function records() { // tout ce qui se synchronise, sous forme clé -> valeur
-  const m = new Map(), add = (k, v) => m.set(k, { v, sig: JSON.stringify(v) });
-  db.schools.forEach(x => add('C|' + x.id, { id: x.id, name: x.name, rate: +x.rate || 0, notes: x.notes || '', sched: stableSched(x.sched), ...(x.kind === 'cours' ? { kind: 'cours' } : {}), ...(x.logo ? { logo: x.logo, logoAR: x.logoAR || 1 } : {}) }));
-  db.sessions.forEach(x => add('S|' + x.school + '|' + x.date, { school: x.school, date: x.date, hours: +x.hours, rate: +x.rate, notes: x.notes || '' }));
-  db.off.forEach(x => add('O|' + x.school + '|' + x.date, { school: x.school, date: x.date, type: x.type }));
-  Object.entries(db.pay).forEach(([k, x]) => { if (x) add('P|' + k, { paid: !!x.paid, date: x.date || '', amount: +x.amount || 0 }); });
-  return m;
-}
-function initMeta() {
-  if (smeta) return;
-  try { const m = JSON.parse(localStorage.getItem(SMK)); if (m && m.u && m.sig && m.tomb) { smeta = m; return; } } catch (e) {}
-  smeta = { u: {}, sig: {}, tomb: {} }; // état de départ : les données existantes n'ont pas de date (0), la 1re modification leur en donne une
-  records().forEach((r, k) => { smeta.sig[k] = r.sig; smeta.u[k] = 0; });
-  saveMeta();
-}
-function resetMeta() { smeta = null; try { localStorage.removeItem(SMK); } catch (e) {} initMeta(); }
-function stampChanges() { // compare les données à l'état connu : date les éléments modifiés, note les suppressions
-  initMeta();
-  const cur = records(), t = Date.now(); let ch = false;
-  cur.forEach((r, k) => { if (smeta.sig[k] !== r.sig) { smeta.sig[k] = r.sig; smeta.u[k] = t; delete smeta.tomb[k]; ch = true; } });
-  Object.keys(smeta.sig).forEach(k => { if (!cur.has(k)) { delete smeta.sig[k]; delete smeta.u[k]; smeta.tomb[k] = t; ch = true; } });
-  if (ch) saveMeta();
-  return ch;
-}
-function snapshot() { const rec = {}; records().forEach((r, k) => { rec[k] = { u: smeta.u[k] || 0, v: r.v }; }); return { v: 2, rec, tomb: { ...smeta.tomb } }; }
-const canonS = x => JSON.stringify([Object.keys(x.rec || {}).sort().map(k => [k, +x.rec[k].u || 0, JSON.stringify(x.rec[k].v)]), Object.keys(x.tomb || {}).sort().map(k => [k, x.tomb[k]])]);
-function validRemote(k, v) {
-  if (!v || typeof v !== 'object') return false;
-  const date = /^\d{4}-\d{2}-\d{2}$/;
-  if (k[0] === 'C') return k === 'C|' + v.id && typeof v.name === 'string';
-  if (k[0] === 'S') return date.test(v.date) && k === 'S|' + v.school + '|' + v.date && v.hours > 0 && v.hours <= 24 && v.rate >= 0;
-  if (k[0] === 'O') return date.test(v.date) && k === 'O|' + v.school + '|' + v.date && (v.type === 'ferie' || v.type === 'absent' || v.type === 'vacances');
-  if (k[0] === 'P') return /^P\|.+\|\d{4}-\d{2}$/.test(k) && typeof v.paid === 'boolean';
-  return false;
-}
-function mergeSync(r) {
-  initMeta();
-  const loc = records(), R = {}, tomb = { ...((r && r.tomb) || {}) };
-  Object.keys((r && r.rec) || {}).forEach(k => { const e = r.rec[k]; if (e && validRemote(k, e.v)) R[k] = { u: +e.u || 0, v: e.v, sig: JSON.stringify(e.v) }; });
-  // appareil neuf : son école par défaut (jamais utilisée) est remplacée par celles du serveur
-  const s0 = db.schools[0];
-  if (db.schools.length === 1 && !db.sessions.length && !db.off.length && !Object.keys(db.pay).length && s0.name === 'Mon École' && !s0.notes
-      && !Object.keys(s0.sched || {}).length && !(smeta.u['C|' + s0.id] > 0) && Object.keys(R).some(k => k[0] === 'C')) loc.delete('C|' + s0.id);
-  Object.keys(smeta.tomb).forEach(k => { tomb[k] = Math.max(+tomb[k] || 0, smeta.tomb[k]); });
-  const out = new Map();
-  new Set([...loc.keys(), ...Object.keys(R)]).forEach(k => {
-    const l = loc.get(k), x = R[k], lu = l ? (smeta.u[k] || 0) : 0;
-    const w = l && x ? ((lu > x.u || (lu === x.u && l.sig >= x.sig)) ? { u: lu, v: l.v, sig: l.sig } : x) : l ? { u: lu, v: l.v, sig: l.sig } : x;
-    if (w && !(k in tomb && tomb[k] >= w.u)) out.set(k, w); // supprimé plus récemment ailleurs : on le retire
-  });
-  const schoolOf = k => k[0] === 'P' ? k.slice(2, k.lastIndexOf('|')) : out.get(k).v.school;
-  [...out.keys()].filter(k => k[0] !== 'C' && !out.has('C|' + schoolOf(k))).forEach(k => out.delete(k)); // éléments d'une école supprimée
-  [...out.keys()].filter(k => k[0] === 'S').forEach(k => { // séance et férié/absence le même jour : le plus récent gagne
-    const ok = 'O|' + k.slice(2);
-    if (out.has(ok)) { if (out.get(ok).u > out.get(k).u) out.delete(k); else out.delete(ok); }
-  });
-  const yr = Date.now() - 365 * 864e5;
-  Object.keys(tomb).forEach(k => { if (out.has(k) || tomb[k] < yr) delete tomb[k]; });
-  // application aux données
-  const prev = Object.fromEntries(db.schools.map(x => ['C|' + x.id, x]));
-  const order = db.schools.map(x => 'C|' + x.id), sk = [...out.keys()].filter(k => k[0] === 'C');
-  sk.sort((a, b) => { const ia = order.indexOf(a), ib = order.indexOf(b); return (ia < 0 ? 1e9 : ia) - (ib < 0 ? 1e9 : ib) || (a < b ? -1 : 1); });
-  db.schools = sk.map(k => { const v = out.get(k).v; return { ...(prev[k] || {}), id: v.id, name: v.name, rate: v.rate, notes: v.notes, sched: Object.fromEntries(v.sched || []), kind: v.kind === 'cours' ? 'cours' : 'ecole', logo: v.logo || '', logoAR: v.logoAR || 0 }; });
-  const of = t => [...out].filter(([k]) => k[0] === t);
-  db.sessions = of('S').map(([, w]) => ({ school: w.v.school, date: w.v.date, hours: w.v.hours, rate: w.v.rate, notes: w.v.notes || '' }));
-  db.off = of('O').map(([, w]) => ({ school: w.v.school, date: w.v.date, type: w.v.type }));
-  db.pay = {}; of('P').forEach(([k, w]) => { db.pay[k.slice(2)] = { paid: w.v.paid, date: w.v.date, amount: w.v.amount }; });
-  if (!db.schools.length) { const id = uid(); db.schools = [{ id, name: 'Mon École', rate: 100, notes: '' }]; }
-  if (!db.schools.some(x => x.id === db.current)) db.current = db.schools[0].id;
-  smeta = { u: {}, sig: {}, tomb };
-  records().forEach((rec, k) => { smeta.sig[k] = rec.sig; smeta.u[k] = out.has(k) ? out.get(k).u : 0; });
-  saveMeta();
-}
-/* ---------- Synchronisation Supabase (alternative à GitHub) ----------
-   Même logique de fusion que ci-dessus ; seul le « stockage distant » change : une ligne par utilisateur (table sync_state, voir supabase.sql).
-   Connexion e-mail + mot de passe (Supabase Auth) ; la sécurité repose sur la RLS : chaque utilisateur ne voit que sa ligne.
-   La clé « anon » est publique par conception ; le mot de passe n'est jamais enregistré, seulement la session. */
-const SBK = 'suiviHeuresSB'; // stocké à part : jamais inclus dans la sauvegarde JSON
-let sb = (() => { try { return JSON.parse(localStorage.getItem(SBK)) || {}; } catch (e) { return {}; } })();
-const sbSave = () => { try { localStorage.setItem(SBK, JSON.stringify(sb)); } catch (e) {} };
-let rtLastW = -1; // dernière version écrite par CET appareil (pour ignorer l'écho de nos propres écritures)
-const sbReady = () => !!(sb.url && sb.key);
-const sbTable = () => /^[A-Za-z_][A-Za-z0-9_]{0,62}$/.test(sb.table || '') ? sb.table : 'sync_state'; // une table par application : deux applications ne s'écrasent jamais
-const hashS = t => { let h = 5381; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + t.length; };
-const useSb = () => !!(sb.sync && sbReady());
-const ghOn = () => !!(gh.sync && gh.owner && gh.repo && gh.token);   // GitHub prêt à synchroniser
-const sbOn = () => !!(sb.sync && sbReady() && sb.refresh);            // Supabase prêt à synchroniser (connecté)
-const syncOn = () => !!gh.sync || useSb();                            // au moins une synchro cochée (les deux peuvent l'être en même temps)
-const canSync = () => ghOn() || sbOn();
-function sbCfg() {
-  const was = sb.sync;
-  sb = { ...sb, url: $('#sbu').value.trim().replace(/\/+$/, ''), key: $('#sbk').value.replace(/\s+/g, ''), email: $('#sbe').value.trim(), table: ($('#sbt') ? $('#sbt').value.trim() : sb.table) || '', sync: $('#sbs').checked };
-  sbSave();
-  if (sb.sync && !was) { syncNow(); rtConnect(); } else if (!sb.sync) { setSync('idle'); rtStop(); }
-}
-const sbErr = async (r, fallback) => { let m = ''; try { const j = await r.json(); m = j.error_description || j.msg || j.message || j.error || ''; } catch (e) {} return Object.assign(new Error(m || fallback + ' (' + r.status + ')'), { status: r.status }); };
-function sbSession(j) { sb.access = j.access_token; sb.refresh = j.refresh_token; sb.exp = Date.now() + (j.expires_in || 3600) * 1000; sbSave(); rtAuth(j.access_token); }
-async function sbLogin() {
-  try {
-    sbCfg();
-    const pw = $('#sbp').value;
-    if (!sbReady() || !sb.email || !pw) return toast('Remplissez l\'URL, la clé, l\'e-mail et le mot de passe');
-    const r = await fetch(sb.url + '/auth/v1/token?grant_type=password', { method: 'POST', headers: { apikey: sb.key, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: sb.email, password: pw }) });
-    if (!r.ok) throw await sbErr(r, 'connexion refusée');
-    sbSession(await r.json()); $('#sbp').value = '';
-    toast('Connecté à Supabase'); render(); if (sb.sync) { syncNow(); rtStop(); rtConnect(); }
-  } catch (e) { toast('Supabase : ' + (e.status ? e.message : 'pas de connexion')); }
-}
-function sbLogout() { sb.access = sb.refresh = ''; sb.exp = 0; sbSave(); rtStop(); setSync('idle'); render(); toast('Déconnecté de Supabase'); }
-async function sbToken() {
-  if (!sb.refresh) throw Object.assign(new Error('non connecté à Supabase'), { status: 401 });
-  if (sb.access && sb.exp - 60000 > Date.now()) return sb.access;
-  const r = await fetch(sb.url + '/auth/v1/token?grant_type=refresh_token', { method: 'POST', headers: { apikey: sb.key, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: sb.refresh }) });
-  if (!r.ok) { if (r.status >= 400 && r.status < 500) { sb.access = sb.refresh = ''; sbSave(); } throw await sbErr(r, 'session expirée, reconnectez-vous'); }
-  sbSession(await r.json()); return sb.access;
-}
-async function sbRest(method, query, body, prefer) {
-  const h = { apikey: sb.key, Authorization: 'Bearer ' + await sbToken(), 'Content-Type': 'application/json' };
-  if (prefer) h.Prefer = prefer;
-  const r = await fetch(sb.url + '/rest/v1/' + sbTable() + query, { method, cache: 'no-store', headers: h, body: body ? JSON.stringify(body) : undefined });
-  if (!r.ok) throw await sbErr(r, 'erreur');
-  return method === 'GET' || prefer === 'return=representation' ? r.json() : null;
-}
+/* ===== Paramètres ===== */
+VW.set=()=>{const s=D.s,g=s.gh,t=tok(),op=v=>MN.map((n,i)=>`<option value="${i+1}" ${i+1==v?'selected':''}>${n}</option>`).join(''),ta=(id,l,a)=>`<div class="col-md-4"><label class="form-label small">${l} (une par ligne)</label><textarea class="form-control" id="${id}" rows="6">${esc(a.join('\n'))}</textarea></div>`,fo=(v,l)=>`<option value="${v}" ${g.freq==v?'selected':''}>${l}</option>`;
+  return`<div class="card p-3 mb-3"><div class="row g-3">${inp('s_veh','Nom du véhicule',s.veh)}<div class="col-md-3 col-6"><label class="form-label small">Début de saison</label><select class="form-select" id="s_start">${op(s.start)}</select></div><div class="col-md-3 col-6"><label class="form-label small">Fin de saison</label><select class="form-select" id="s_end">${op(s.end)}</select></div>${inp('s_cur','Devise',s.cur)}
+  ${inp('s_price','Prix du carburant (DH/L)',s.price,'number')}${inp('s_ivl','Intervalle de vidange (km)',s.ivl,'number')}${inp('s_warn','Seuil d\'alerte entretien et vidange (km avant)',s.warn,'number')}${inp('s_big','Alerte écart de compteur (km)',s.big,'number')}${inp('s_rd','Rappel de sauvegarde (jours, 0 = off)',s.rd,'number')}
+  ${ta('s_ce','Catégories de dépenses',s.ce)}${ta('s_cr','Catégories de recettes',s.cr)}</div>${budF()}<div class="mt-3"><button class="btn btn-acc" onclick="setSave()">Enregistrer les paramètres</button></div></div>`};
+function setSave(){const g=i=>$('#'+i).value,n=i=>num(g(i)),L=i=>[...new Set(g(i).split('\n').map(x=>x.trim()).filter(Boolean))];
+  const p=n('s_price'),iv=n('s_ivl'),w=n('s_warn'),b=n('s_big'),rd=n('s_rd'),ce=L('s_ce'),cr=L('s_cr');
+  if(!(p>0)||!(iv>0)||isNaN(w)||w<0||!(b>0)||isNaN(rd)||rd<0)return toast('Valeurs numériques invalides',1);if(!ce.length||!cr.length)return toast('Les listes de catégories ne peuvent pas être vides',1);
+  const bud={};let bb=false;document.querySelectorAll('[data-bud]').forEach(i=>{const v=num(i.value);if(i.value.trim()!==''&&(isNaN(v)||v<0))bb=true;else if(v>0&&ce.includes(i.dataset.bud))bud[i.dataset.bud]=v});if(bb)return toast('Budget invalide',1);
+  Object.assign(D.s,{bud,veh:g('s_veh').trim()||'Mon véhicule',start:+g('s_start'),end:+g('s_end'),price:p,ivl:iv,warn:w,big:b,rd,cur:g('s_cur')||'DH',ce,cr});DB.list.forEach(v=>{v.s.rd=D.s.rd;v.s.cur=D.s.cur});SY=null;save();toast('Paramètres enregistrés');render()}
+
+/* ===== Sauvegarde GitHub (API Contents) ===== */
+const tok=()=>localStorage.getItem(KT)||'';
+const b64=s=>{const b=new TextEncoder().encode(s);let t='';for(let i=0;i<b.length;i+=8192)t+=String.fromCharCode.apply(null,b.subarray(i,i+8192));return btoa(t)};
+const dir=p=>p.includes('/')?p.slice(0,p.lastIndexOf('/')+1):'';
+const herr=s=>({401:'Jeton invalide ou expiré',403:'Accès refusé : vérifiez la permission « Contents : Read and write » du jeton ou la limite d\'API',404:'Dépôt, branche ou fichier introuvable (le jeton doit aussi couvrir ce dépôt)',409:'Conflit de version, réessayez',422:'Requête refusée (branche inexistante ou conflit)'}[s]||'Erreur GitHub ('+s+')');
+function ghCfg(v){const g=D.s.gh,x=i=>$('#'+i);if(!x('gh_owner'))return;g.owner=x('gh_owner').value.trim();g.repo=x('gh_repo').value.trim();g.branch=x('gh_branch').value.trim()||'main';{let d=x('gh_dir').value.trim().replace(/^\/+/,'').replace(/\/+$/,'');g.dir=(d||'backups')+'/'}g.freq=x('gh_freq').value;g.keep=+(x('gh_keep')||{}).value||0;
+  const t=x('gh_tok').value.trim();if(t){localStorage.setItem(KT,t);x('gh_tok').value='';}
+  localStorage.setItem(KEY,JSON.stringify(DB));sched();if(v){toast('Configuration enregistrée');render()}}
+function tokDel(){if(!confirm('Supprimer le jeton de ce navigateur ? (Pensez aussi à le révoquer sur GitHub.)'))return;localStorage.removeItem(KT);M.st='none';saveM();render();toast('Jeton supprimé')}
+async function api(path,o={}){const g=D.s.gh,t=tok();if(!g.owner||!g.repo||!t)throw new Error('Configuration GitHub incomplète (propriétaire, dépôt ou jeton manquant)');
+  if(!navigator.onLine)throw new Error('Hors ligne : GitHub injoignable (vos données locales sont intactes)');
+  const base='https://api.github.com/repos/'+encodeURIComponent(g.owner)+'/'+encodeURIComponent(g.repo)+(path===''?'':'/contents/'+path.split('/').map(encodeURIComponent).join('/'));
+  try{return await fetch(base+(o.q||''),{method:o.m||'GET',headers:{Authorization:'Bearer '+t,Accept:o.raw?'application/vnd.github.raw+json':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'},body:o.b?JSON.stringify(o.b):undefined,cache:'no-store'})}catch(e){throw new Error('Réseau indisponible : GitHub injoignable')}}
+const stInfo=()=>{if(M.dirty&&M.st=='ok')return['warning','Sauvegarde en attente'];return{none:['secondary','Non connecté'],connected:['info','Connecté'],pending:['warning','Sauvegarde en cours…'],ok:['success','Sauvegarde réussie'],fail:['danger','Sauvegarde échouée']}[M.st]||['secondary','—']};
+function ghStatus(){const g=D.s.gh,s=stInfo();return`<div class="small"><span class="badge text-bg-${s[0]} me-2">${s[1]}</span>Dépôt : <b>${esc(g.owner&&g.repo?g.owner+'/'+g.repo:'—')}</b> · Dossier : <b>${esc(bdir(g))}</b> · Taille : <b>${M.size?(M.size/1024).toFixed(1)+' Ko':'—'}</b><br>Dernière sauvegarde réussie : <b>${M.last?new Date(M.last).toLocaleString('fr-FR'):'jamais'}</b>${M.err?`<br><span class="text-danger">Dernière erreur : ${esc(M.err)}</span>`:''}</div>`}
+function stat(s,e){M.st=s;if(e!==undefined)M.err=e;saveM();const el=$('#ghst');if(el)el.innerHTML=ghStatus();syncIcon()}
+/* icône d'état de la sauvegarde automatique, visible en permanence dans l'en-tête (PC, téléphone) */
+function syncState(){const g=D.s.gh;
+  if(!(tok()&&g.owner&&g.repo)&&!suReady())return{c:'secondary',i:'cloud',l:'Non configurée',t:'Sauvegarde GitHub non configurée : cliquez pour la configurer'};
+  if(g.sync||SB.sync){const sl=M.syLast?new Date(M.syLast).toLocaleString('fr-FR'):'jamais';
+    if(M.sy=='pending')return{c:'primary',i:'arrows-rotate fa-spin',l:'Synchro…',t:'Synchronisation en cours…'};
+    if(M.sy=='fail')return{c:'danger',i:'triangle-exclamation',l:'Échec synchro',t:'Échec de la synchronisation : '+(M.syErr||'erreur inconnue')+' (cliquez pour voir)'};
+    if(M.sy=='ok')return{c:'success',i:'arrows-rotate',l:'Synchronisé',t:'Synchronisation automatique active · dernière : '+sl}}
+  if(M.st=='pending')return{c:'primary',i:'arrows-rotate fa-spin',l:'En cours…',t:'Sauvegarde en cours…'};
+  if(M.st=='fail')return{c:'danger',i:'triangle-exclamation',l:'Échec',t:'Dernière sauvegarde en échec : '+(M.err||'erreur inconnue')+' (cliquez pour voir)'};
+  const auto=g.freq!='manual',fq=g.freq=='weekly'?'hebdomadaire':'quotidienne',d=M.last?new Date(M.last):null,
+    when=d?(dayOf(M.last)==today()?'aujourd\'hui à ':'le '+d.toLocaleDateString('fr-FR')+' à ')+d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}):'jamais';
+  if(!d||M.dirty)return{c:'warning',i:'cloud-arrow-up',l:'En attente',t:'Modifications pas encore sauvegardées (dernière sauvegarde : '+when+'). '+(auto?'Sauvegarde automatique '+fq+', à l\'ouverture de l\'application.':'Sauvegarde manuelle uniquement.')};
+  return{c:'success',i:'cloud-arrow-up',l:'Sauvegardé',t:'Dernière sauvegarde : '+when+(auto?' · automatique ('+fq+')':' · manuelle')}}
+function syncIcon(){const e=$('#syncico');if(!e)return;const s=syncState();e.className='btn btn-sm btn-light syncico text-'+s.c;e.title=s.t;e.setAttribute('aria-label','Sauvegarde : '+s.t);e.innerHTML='<i class="fa-solid fa-'+s.i+'"></i><span class="lbl">'+s.l+'</span>'}
+async function ghTest(){ghCfg();stat('pending');try{const r=await api('');if(!r.ok)throw new Error(herr(r.status));const j=await r.json();if(j.permissions&&j.permissions.push===false)throw new Error('Le jeton n\'a pas le droit d\'écriture sur ce dépôt');
+  stat('connected','');toast(j.private?'Connexion réussie (dépôt privé)':'Connexion réussie, mais le dépôt est PUBLIC : vos données seraient visibles par tous',!j.private)}catch(e){stat('fail',e.message);toast(e.message,1)}}
+let busy=false;
+function ghPush(manual){return ghBackup(manual)}
+function sched(){if(!tok())return;M.dirty=true;syncIcon()}
+function periodic(){const g=D.s.gh;if(!tok()||!g.owner||!g.repo||busy)return;const f=g.freq=='manual'?'manual':g.freq=='weekly'?'weekly':'daily';
+  if(f=='daily'&&(!M.last||M.dirty)&&dayOf(M.last)!=today())return ghBackup(false);
+  if(f=='weekly'&&(!M.last||M.dirty)&&(!M.last||(Date.now()-new Date(M.last))/864e5>=7))return ghBackup(false)}
+
+/* ===== Sauvegardes datées : un fichier par sauvegarde, jamais écrasé (donc aucun conflit) =====
+   Nom : <dossier>/motor-manager_AAAA-MM-JJ_HH-mm-ss.json (heure de l'appareil). Restauration : on choisit dans la liste. */
+const nowStamp=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'_'+p(d.getHours())+'-'+p(d.getMinutes())+'-'+p(d.getSeconds())};
+const bdir=g=>(g.dir||dir(g.path)||'backups/');
+const dayOf=t=>t?iso(new Date(t)):'';
+let BL=[];
+async function ghBackup(manual){if(busy)return;const g=D.s.gh;if(!tok()||!g.owner||!g.repo){if(manual)toast('Configuration GitHub incomplète (propriétaire, dépôt ou jeton)',1);return}
+  busy=true;stat('pending');
+  try{const sn=snapshot(),h=hash(sn.data);
+    if(!manual&&h==M.hash){M.dirty=false;stat('ok','');busy=false;return}   /* rien de nouveau depuis la dernière sauvegarde */
+    const txt=JSON.stringify(sn,null,1),st=nowStamp(),base=bdir(g)+'motor-manager_'+st;let name=base+'.json';
+    for(let i=0;i<4;i++){const p=await api(name,{m:'PUT',b:{message:'Sauvegarde Motor Manager Pro '+st,content:b64(txt),branch:g.branch}});
+      if(p.ok)break;if((p.status==422||p.status==409)&&i<3){name=base+'-'+(i+2)+'.json';continue}throw new Error(herr(p.status))}   /* même seconde : on ajoute un suffixe */
+    M.hash=h;M.last=sn.exportedAt;M.size=new Blob([txt]).size;M.dirty=false;stat('ok','');
+    if(+g.keep>0)await ghPrune(false);
+    if(manual)toast('Sauvegarde créée : '+st.replace('_',' à ').replace(/-(\d\d)-(\d\d)$/,':$1:$2'));
+    if($('#blist'))ghList()}
+  catch(e){stat('fail',e.message);if(manual)toast(e.message,1)}busy=false}
+async function ghList(){const box=$('#blist');if(!box)return;ghCfg();box.innerHTML='<div class="text-muted small">Chargement des sauvegardes…</div>';
+  try{const g=D.s.gh,q='?ref='+encodeURIComponent(g.branch),b=bdir(g),items=[];
+    for(const d of[b,b+'history/']){const r=await api(d.replace(/\/$/,''),{q});if(r.ok){const j=await r.json();if(Array.isArray(j))j.forEach(f=>{if(f.type=='file'&&/\.json$/i.test(f.name))items.push(f)})}else if(r.status!=404)throw new Error(herr(r.status))}
+    if(g.path&&!items.some(f=>f.path==g.path)){const r=await api(g.path,{q});if(r.ok){const f=await r.json();if(f&&f.name&&!Array.isArray(f))items.push(f)}}
+    const info=f=>{let m=f.name.match(/(\d{4})-(\d{2})-(\d{2})[_T](\d{2})-(\d{2})-(\d{2})/);if(m)return{k:m.slice(1,7).join(''),l:m[3]+'/'+m[2]+'/'+m[1]+' à '+m[4]+':'+m[5]+':'+m[6]};
+      m=f.name.match(/(\d{4})-(\d{2})-(\d{2})/);if(m)return{k:m.slice(1,4).join('')+'000000',l:m[3]+'/'+m[2]+'/'+m[1]+' (instantané de l\'ancienne version)'};return{k:'0',l:'Ancien fichier unique « '+f.name+' »'}};
+    const L=items.map(f=>({f,i:info(f)})).sort((a,c)=>a.i.k<c.i.k?1:-1);BL=L.map(x=>({path:x.f.path,sha:x.f.sha,name:x.f.name,label:x.i.l}));
+    box.innerHTML=L.length?`<b class="small">${L.length} sauvegarde${L.length>1?'s':''} — la plus récente en premier</b><div class="list-group mt-2">${L.map((x,n)=>`<div class="list-group-item d-flex justify-content-between align-items-center gap-2"><div><b>${esc(x.i.l)}</b><div class="small text-muted">${(x.f.size/1024).toFixed(1)} Ko</div></div><div class="d-flex gap-1"><button class="btn btn-sm btn-acc" onclick="ghRestoreFile(${n})">Restaurer</button><button class="btn btn-sm btn-light text-danger" onclick="ghDelFile(${n})" aria-label="Supprimer cette sauvegarde"><i class="fa-solid fa-trash"></i></button></div></div>`).join('')}</div>`:'<div class="alert alert-secondary small mb-0">Aucune sauvegarde trouvée dans ce dossier.</div>'}
+  catch(e){box.innerHTML='<div class="alert alert-danger small mb-0">'+esc(e.message)+'</div>'}}
+async function ghRestoreFile(n){const p=(BL[n]||{}).path;if(!p)return;
+  try{const r=await api(p,{q:'?ref='+encodeURIComponent(D.s.gh.branch),raw:1});if(!r.ok)throw new Error(herr(r.status));let o;try{o=JSON.parse(await r.text())}catch(e){throw new Error('Fichier de sauvegarde illisible')}if(!validB(o))throw new Error(badB(o));restore(o,'GitHub',true)}
+  catch(e){toast(e.message,1)}}
+
+/* ===== Suppression des anciennes sauvegardes ===== */
+const bkName=/^motor-manager_(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})-(\d{2})(?:-\d+)?\.json$/,KEEP_MIN=5;
+async function ghPrune(manual){const g=D.s.gh,days=+g.keep||0;
+  if(!days){if(manual)toast('Choisissez d\'abord une durée de conservation (« Après 60 jours », par exemple) puis enregistrez',1);return}
+  try{const r=await api(bdir(g).replace(/\/$/,''),{q:'?ref='+encodeURIComponent(g.branch)});if(r.status==404)return;if(!r.ok)throw new Error(herr(r.status));
+    const j=await r.json(),L=(Array.isArray(j)?j:[]).map(f=>{const m=f.type=='file'&&f.name.match(bkName);return m?{f,k:m.slice(1,7).join(''),t:new Date(+m[1],+m[2]-1,+m[3],+m[4],+m[5],+m[6]).getTime()}:null}).filter(Boolean).sort((a,b)=>a.k<b.k?1:-1),
+      old=L.slice(KEEP_MIN).filter(x=>x.t<Date.now()-days*864e5);
+    if(!old.length){if(manual)toast('Aucune sauvegarde à supprimer (les '+KEEP_MIN+' plus récentes sont toujours conservées)');return}
+    if(manual&&!confirm('Supprimer définitivement '+old.length+' sauvegarde'+(old.length>1?'s':'')+' de plus de '+days+' jours ?\n\nLes '+KEEP_MIN+' plus récentes sont toujours conservées. Seuls les fichiers créés par l\'application sont concernés.'))return;
+    let n=0;for(const x of old){const d=await api(x.f.path,{m:'DELETE',b:{message:'Nettoyage : suppression de '+x.f.name,sha:x.f.sha,branch:g.branch}});if(!d.ok&&d.status!=404)throw new Error(herr(d.status));n++}
+    if(manual)toast(n+' ancienne'+(n>1?'s':'')+' sauvegarde'+(n>1?'s':'')+' supprimée'+(n>1?'s':''));if($('#blist'))ghList()}
+  catch(e){if(manual)toast(e.message,1)}}
+async function ghDelFile(n){const f=BL[n];if(!f)return;if(!confirm('Supprimer définitivement la sauvegarde du '+f.label+' ?\n\nCette action est irréversible.'))return;
+  try{const d=await api(f.path,{m:'DELETE',b:{message:'Suppression de '+f.name,sha:f.sha,branch:D.s.gh.branch}});if(!d.ok&&d.status!=404)throw new Error(herr(d.status));toast('Sauvegarde supprimée');ghList()}catch(e){toast(e.message,1)}}
+
+/* ===== Synchronisation entre appareils (un seul fichier GitHub, fusion « à 3 voies ») =====
+   Fichier : <dossier>/sync/motor-manager-sync.json. Chaque appareil garde en local la dernière version synchronisée (« base »).
+   À chaque synchro : base / local / distant sont comparés enregistrement par enregistrement (par id) :
+   - modifié d'un seul côté → on prend la modification (ajout, changement ou suppression) ;
+   - modifié des deux côtés → la version de l'appareil qui synchronise l'emporte ;
+   - les listes de catégories / élèves sont fusionnées élément par élément.
+   Le résultat est appliqué en local puis renvoyé sur GitHub s'il diffère du fichier distant. */
+const SYNCK='mmp_syncbase',COLS=['km','exp','rev','fuel','oil','rem'];
+const stable=o=>o===undefined?'~':JSON.stringify(o,(k,v)=>v&&typeof v=='object'&&!Array.isArray(v)?Object.keys(v).sort().reduce((a,x)=>(a[x]=v[x],a),{}):v);
+const eq=(a,b)=>stable(a)===stable(b);
+const byId=(a,b)=>a.id<b.id?-1:a.id>b.id?1:0;
+const stripV=v=>{const d=JSON.parse(JSON.stringify(v));if(d.s)delete d.s.gh;return d};
+const canon=vs=>vs.map(v=>{const o={...v};COLS.forEach(k=>o[k]=(v[k]||[]).slice().sort(byId));return o}).sort(byId);
+const isPristine=()=>DB.list.every(v=>COLS.every(k=>!(v[k]||[]).length));
+const editing=()=>{const a=document.activeElement;return !!(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.closest&&a.closest('#main'))};
+
+function mRecs(b,l,r){const bm=new Map(b.map(x=>[x.id,x])),lm=new Map(l.map(x=>[x.id,x])),rm=new Map(r.map(x=>[x.id,x])),out=[];
+  l.forEach(lv=>{const bv=bm.get(lv.id),rv=rm.get(lv.id);
+    if(!rv){if(bv&&eq(lv,bv))return;out.push(lv);return}          /* supprimé ailleurs et inchangé ici → supprimé */
+    if(bv&&eq(lv,bv)){out.push(rv);return}                         /* inchangé ici → version distante */
+    out.push(lv)});                                                /* modifié ici (ou ajouté des deux côtés) → version locale */
+  r.forEach(rv=>{if(lm.has(rv.id))return;const bv=bm.get(rv.id);if(bv&&eq(rv,bv))return;out.push(rv)});   /* nouveau ailleurs (ou supprimé ici et inchangé là-bas → reste supprimé) */
+  return out}
+function m3(b,l,r){
+  if(eq(l,r))return l;
+  if(b!==undefined){if(eq(l,b))return r;if(eq(r,b))return l}
+  if(l===undefined)return r;if(r===undefined)return l;
+  const po=x=>x&&typeof x=='object'&&!Array.isArray(x);
+  if(po(l)&&po(r)){const o={};new Set([...Object.keys(l),...Object.keys(r)]).forEach(k=>{const v=m3(po(b)?b[k]:undefined,l[k],r[k]);if(v!==undefined)o[k]=v});return o}
+  if(Array.isArray(l)&&Array.isArray(r)&&[...l,...r].every(x=>x===null||typeof x!='object')){const bb=Array.isArray(b)?b:[];
+    const o=l.filter(x=>!(bb.includes(x)&&!r.includes(x)));r.forEach(x=>{if(!l.includes(x)&&!bb.includes(x))o.push(x)});return o}
+  return l}
+function mVeh(b,l,r){b=b||{};const o={...l};o.s=m3(b.s,l.s||{},r.s||{});COLS.forEach(k=>o[k]=mRecs(b[k]||[],l[k]||[],r[k]||[]));return o}
+function mAll(B,L,R){const bm=new Map(B.map(v=>[v.id,v])),lm=new Map(L.map(v=>[v.id,v])),rm=new Map(R.map(v=>[v.id,v])),out=[];
+  L.forEach(lv=>{const bv=bm.get(lv.id),rv=rm.get(lv.id);
+    if(!rv){if(bv&&eq(lv,bv))return;out.push(lv);return}
+    if(bv&&eq(lv,bv)){out.push(rv);return}
+    if(bv&&eq(rv,bv)){out.push(lv);return}
+    out.push(mVeh(bv,lv,rv))});
+  R.forEach(rv=>{if(lm.has(rv.id))return;const bv=bm.get(rv.id);if(bv&&eq(rv,bv))return;out.push(rv)});
+  return out}
+
+const syPath=g=>bdir(g)+'sync/motor-manager-sync.json';
+let syncing=false,syAgain=false;
+function syStatus(){const s={ok:['success','Synchronisé'],pending:['warning','Synchronisation…'],fail:['danger','Échec']}[M.sy]||['secondary','Pas encore synchronisé'];
+  return`<div class="small"><span class="badge text-bg-${s[0]} me-2">${s[1]}</span>Dernière synchronisation : <b>${M.syLast?new Date(M.syLast).toLocaleString('fr-FR'):'jamais'}</b>${M.syErr?`<br><span class="text-danger">Dernière erreur : ${esc(M.syErr)}</span>`:''}</div>`}
+function syIcon(){syncIcon()}
+function syStat(s,e){M.sy=s;if(e!==undefined)M.syErr=e;saveM();const el=$('#syst');if(el)el.innerHTML=syStatus();syIcon()}
+function applySync(mj){const list=JSON.parse(mj).map(v=>{const d=merge(def(),v);d.id=sid(v.id);return d});if(!list.length)throw new Error('Synchronisation annulée : le résultat ne contient aucun véhicule');
+  const ed=editing(),act=list.some(v=>v.id==DB.act)?DB.act:list[0].id;
+  DB={v:3,act,list,gh:DB.gh};D=list.find(v=>v.id==act);linkGh();SY=null;
+  if(!ed){Object.keys(E).forEach(k=>E[k]=null);Object.keys(F).forEach(k=>delete F[k])}
+  localStorage.setItem(KEY,JSON.stringify(DB));M.dirty=true;saveM();
+  if(!ed)render()}                                              /* en cours de saisie : on ne touche pas à l'écran, les nouvelles données s'affichent à la page suivante */
+/* ===== Supabase : accès réseau (même rôle que api() pour GitHub) ===== */
+async function suFetch(u,o){if(!navigator.onLine)throw new Error('Hors ligne : Supabase injoignable (vos données locales sont intactes)');try{return await fetch(u,o)}catch(e){throw new Error('Réseau indisponible : Supabase injoignable')}}
+async function suErr(r,f){let m='';try{const j=await r.json();m=j.error_description||j.msg||j.message||j.error||''}catch(e){}return Object.assign(new Error('Supabase : '+(m||f+' ('+r.status+')')),{status:r.status})}
+function suSess(j){SB.access=j.access_token;SB.refresh=j.refresh_token;SB.exp=Date.now()+(j.expires_in||3600)*1000;suSave();rtAuth(j.access_token)}
+async function suToken(){
+  if(!SB.refresh)throw new Error('Supabase : non connecté (onglet Sauvegarde › Se connecter)');
+  if(SB.access&&SB.exp-6e4>Date.now())return SB.access;
+  const r=await suFetch(SB.url+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:{apikey:SB.key,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:SB.refresh})});
+  if(!r.ok){if(r.status>=400&&r.status<500){SB.access=SB.refresh='';suSave()}throw await suErr(r,'session expirée, reconnectez-vous')}
+  suSess(await r.json());return SB.access}
+async function suRest(method,query,body,prefer){
+  const h={apikey:SB.key,Authorization:'Bearer '+await suToken(),'Content-Type':'application/json'};if(prefer)h.Prefer=prefer;
+  const r=await suFetch(SB.url+'/rest/v1/'+SUT+query,{method,cache:'no-store',headers:h,body:body?JSON.stringify(body):undefined});
+  if(!r.ok)throw await suErr(r,'erreur');
+  return method=='GET'||prefer=='return=representation'?r.json():null}
 /* Un service worker ou un cache intermédiaire peut renvoyer une ancienne réponse GET (version périmée → faux conflits). Chaque lecture a donc une URL unique : filtre toujours vrai avec un identifiant aléatoire. */
-const sbBust = () => '&user_id=neq.' + (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : r & 3 | 8).toString(16); }));
-async function sbGet() { const a = await sbRest('GET', '?select=data,version&limit=1' + sbBust()); return a[0] ? { data: a[0].data, version: a[0].version } : null; }
-async function sbVer() { const a = await sbRest('GET', '?select=version&limit=1' + sbBust()); return a[0] ? a[0].version : null; } // quelques octets seulement
-const sbFail = (m) => Object.assign(new Error(m), { status: 403 }); // status défini : affiché comme erreur Supabase (pas « pas de connexion ») et non rejoué
-async function sbPut(snap, cur) { // concurrence optimiste : n'écrit que si personne n'a écrit entre-temps (équivalent du « sha » GitHub). Renvoie la nouvelle version.
-  if (!cur) {
-    try { await sbRest('POST', '', { data: snap }); rtLastW = 1; return 1; }
-    catch (e) {
-      if (e.status !== 409) throw e;
-      if (await sbVer() == null) throw sbFail('Supabase : une ligne existe déjà mais ce compte ne peut pas la lire (policy « select » manquante ?). Relancez le fichier SQL dans Supabase');
-      throw Object.assign(new Error('conflit'), { status: 409 }); // vrai conflit : un autre appareil vient de créer la ligne
-    }
-  }
-  const a = await sbRest('PATCH', '?version=eq.' + cur.version, { data: snap, version: cur.version + 1, updated_at: new Date().toISOString() }, 'return=representation');
-  if (a.length) { rtLastW = cur.version + 1; return cur.version + 1; }
-  const sv = await sbVer();
-  if (sv === cur.version) throw sbFail('Supabase : écriture refusée alors que la version n\'a pas changé (policy « update » manquante ?). Relancez le fichier SQL dans Supabase');
-  throw Object.assign(new Error('conflit'), { status: 409, sv }); // vrai conflit : la version a changé entre-temps
-}
+const suBust=()=>'&user_id=neq.'+(typeof crypto!='undefined'&&crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c=='x'?r:r&3|8).toString(16)}));
+async function suGet(){const a=await suRest('GET','?select=data,version&limit=1'+suBust());return a[0]?{o:a[0].data,ver:a[0].version}:null}
+async function suVer(){const a=await suRest('GET','?select=version&limit=1'+suBust());return a[0]?a[0].version:null}   /* quelques octets seulement : économise la bande passante */
+async function suPut(o,cur){   /* concurrence optimiste : n'écrit que si personne n'a écrit entre-temps (équivalent du « sha » GitHub) */
+  if(!cur){try{await suRest('POST','',{data:o});rtLastW=1;return{ver:1}}catch(e){if(e.status!=409)throw e;
+    if(await suVer()==null)throw new Error('Supabase : une ligne existe déjà mais ce compte ne peut pas la lire (policy « select » manquante ?). Relancez supabase-motor.sql dans Supabase');
+    return{conflict:true}}}   /* vrai conflit : un autre appareil vient de créer la ligne */
+  const a=await suRest('PATCH','?version=eq.'+cur.ver,{data:o,version:cur.ver+1,updated_at:new Date().toISOString()},'return=representation');
+  if(a.length){rtLastW=cur.ver+1;return{ver:cur.ver+1}}
+  const sv=await suVer();
+  if(sv===cur.ver)throw new Error('Supabase : écriture refusée alors que la version n\'a pas changé (policy « update » manquante ?). Relancez supabase-motor.sql dans Supabase');
+  return{conflict:true,sv}}   /* vrai conflit : la version a changé entre-temps */
 
-/* ---------- Temps réel Supabase (WebSocket, protocole Phoenix) ----------
-   Supabase prévient l'application dès qu'un autre appareil modifie la ligne : on lance alors une synchro Supabase (qui ne télécharge
-   que si la version a changé). La vérification périodique reste en filet de sécurité (appareil en veille, coupure réseau…).
-   Prérequis : la table doit être dans la publication « supabase_realtime » (voir supabase.sql). */
-let rtWs = null, rtHb = null, rtRetryT = null, rtSyncT = null, rtTokT = null, rtRef = 0, rtTries = 0, rtState = 'off', rtMsg = '', rtTopic = '', rtJoinRef = '';
-const rtLabel = () => ({ on: 'Temps réel actif', connecting: 'Temps réel : connexion…', off: 'Temps réel inactif', error: 'Temps réel indisponible' + (rtMsg ? ' (' + rtMsg + ')' : '') }[rtState] || '');
-function rtSet(st, msg) { rtState = st; rtMsg = msg || ''; const e = document.getElementById('rtst'); if (e) e.textContent = rtLabel(); }
-function rtSend(ws, topic, event, payload, joinRef) { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ topic, event, payload, ref: String(++rtRef), join_ref: joinRef })); }
-function rtKick(delay) { clearTimeout(rtSyncT); rtSyncT = setTimeout(() => syncNow(true, 'sb'), delay); }
-function rtRetry(slow) {
-  clearTimeout(rtRetryT); if (!sbOn()) return;
-  const d = slow ? 60000 : Math.min(30000, 1000 * Math.pow(2, Math.min(rtTries++, 5))) + Math.random() * 500;
-  rtRetryT = setTimeout(rtConnect, d);
-}
-function rtStop() {
-  clearTimeout(rtRetryT); clearTimeout(rtSyncT); clearInterval(rtHb); clearInterval(rtTokT);
-  if (rtWs) { const w = rtWs; rtWs = null; w.onclose = w.onerror = w.onmessage = null; try { w.close(); } catch (e) {} }
-  rtTries = 0; rtSet('off');
-}
-function rtAuth(token) { if (rtWs && rtWs.readyState === 1 && rtTopic) rtSend(rtWs, rtTopic, 'access_token', { access_token: token }, rtJoinRef); }
-async function rtConnect() {
-  if (rtWs || !sbOn() || navigator.onLine === false || document.hidden || typeof WebSocket === 'undefined') return;
+/* ===== Temps réel Supabase (WebSocket, protocole Phoenix) =====
+   Supabase prévient l'application dès qu'un autre appareil modifie la ligne : on lance alors une synchro Supabase seule
+   (qui ne télécharge que si la version a changé). La vérification périodique reste en filet de sécurité (veille, coupure réseau…).
+   Prérequis : la table doit être dans la publication « supabase_realtime » (voir supabase-motor.sql). */
+let rtWs=null,rtHb=null,rtRetryT=null,rtSyncT=null,rtTokT=null,rtRef=0,rtTries=0,rtState='off',rtMsg='',rtTopic='',rtJoinRef='';
+const rtWanted=()=>!!(SB.sync&&suReady());
+const rtLabel=()=>({on:'Temps réel actif',connecting:'Temps réel : connexion…',off:'Temps réel inactif',error:'Temps réel indisponible'+(rtMsg?' ('+rtMsg+')':'')}[rtState]||'');
+function rtSet(st,msg){rtState=st;rtMsg=msg||'';const e=document.getElementById('rtst');if(e)e.textContent=rtLabel()}
+function rtSend(ws,topic,event,payload,joinRef){if(ws&&ws.readyState===1)ws.send(JSON.stringify({topic,event,payload,ref:String(++rtRef),join_ref:joinRef}))}
+function rtKick(delay){clearTimeout(rtSyncT);rtSyncT=setTimeout(()=>ghSync(false,'sb'),delay)}
+function rtRetry(slow){clearTimeout(rtRetryT);if(!rtWanted())return;const d=slow?6e4:Math.min(3e4,1000*Math.pow(2,Math.min(rtTries++,5)))+Math.random()*500;rtRetryT=setTimeout(rtConnect,d)}
+function rtStop(){clearTimeout(rtRetryT);clearTimeout(rtSyncT);clearInterval(rtHb);clearInterval(rtTokT);
+  if(rtWs){const w=rtWs;rtWs=null;w.onclose=w.onerror=w.onmessage=null;try{w.close()}catch(e){}}
+  rtTries=0;rtSet('off')}
+function rtAuth(token){if(rtWs&&rtWs.readyState===1&&rtTopic)rtSend(rtWs,rtTopic,'access_token',{access_token:token},rtJoinRef)}
+async function rtConnect(){
+  if(rtWs||!rtWanted()||navigator.onLine===false||document.hidden||typeof WebSocket==='undefined')return;
   rtSet('connecting');
-  let token; try { token = await sbToken(); } catch (e) { return rtRetry(); }
-  if (rtWs) return; // une autre connexion a démarré pendant l'attente
-  let ws; try { ws = new WebSocket(sb.url.replace(/^http/i, 'ws') + '/realtime/v1/websocket?apikey=' + encodeURIComponent(sb.key) + '&vsn=1.0.0'); } catch (e) { return rtRetry(); }
-  rtWs = ws; rtTopic = 'realtime:' + sbTable() + '-live';
-  ws.onopen = () => {
-    rtJoinRef = String(rtRef + 1);
-    rtSend(ws, rtTopic, 'phx_join', { config: { broadcast: { ack: false, self: false }, presence: { key: '' }, postgres_changes: [{ event: '*', schema: 'public', table: sbTable() }], private: false }, access_token: token }, rtJoinRef);
-    clearInterval(rtHb); rtHb = setInterval(() => rtSend(ws, 'phoenix', 'heartbeat', {}), 25000);
-    clearInterval(rtTokT); rtTokT = setInterval(() => { sbToken().catch(() => {}); }, 300000); // renouvelle le jeton avant son expiration (il est ensuite transmis au canal)
-  };
-  ws.onmessage = ev => {
-    let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
-    if (m.topic !== rtTopic) return;
-    const pl = m.payload || {};
-    if (m.event === 'phx_reply' && m.ref === rtJoinRef) {
-      if (pl.status === 'ok') { rtTries = 0; rtSet('on'); rtKick(0); } // rattrapage de ce qui a pu arriver pendant la coupure
-      else { rtSet('error', 'abonnement refusé'); ws.close(); rtRetry(true); }
-    } else if (m.event === 'system' && pl.status === 'error') {
-      rtSet('error', 'activez le temps réel sur la table : relancez supabase.sql'); try { ws.close(); } catch (e) {} rtRetry(true);
-    } else if (m.event === 'postgres_changes') {
-      const rec = pl.data && pl.data.record;
-      if (rec && (rec.version === rtLastW || (sb.ver != null && rec.version <= sb.ver))) return; // écho de notre propre écriture
-      rtKick(300);
-    } else if (m.event === 'phx_error' || m.event === 'phx_close') { try { ws.close(); } catch (e) {} }
-  };
-  ws.onclose = () => { if (rtWs !== ws) return; rtWs = null; clearInterval(rtHb); clearInterval(rtTokT); if (rtState !== 'error') rtSet(sbOn() ? 'connecting' : 'off'); rtRetry(rtState === 'error'); };
-  ws.onerror = () => { try { ws.close(); } catch (e) {} };
-}
+  let token;try{token=await suToken()}catch(e){return rtRetry()}
+  if(rtWs)return;   /* une autre connexion a démarré pendant l'attente */
+  let ws;try{ws=new WebSocket(SB.url.replace(/^http/i,'ws')+'/realtime/v1/websocket?apikey='+encodeURIComponent(SB.key)+'&vsn=1.0.0')}catch(e){return rtRetry()}
+  rtWs=ws;rtTopic='realtime:'+SUT+'-live';
+  ws.onopen=()=>{
+    rtJoinRef=String(rtRef+1);
+    rtSend(ws,rtTopic,'phx_join',{config:{broadcast:{ack:false,self:false},presence:{key:''},postgres_changes:[{event:'*',schema:'public',table:SUT}],private:false},access_token:token},rtJoinRef);
+    clearInterval(rtHb);rtHb=setInterval(()=>rtSend(ws,'phoenix','heartbeat',{}),25000);
+    clearInterval(rtTokT);rtTokT=setInterval(()=>{suToken().catch(()=>{})},3e5)};   /* renouvelle le jeton avant son expiration (il est ensuite transmis au canal) */
+  ws.onmessage=ev=>{
+    let m;try{m=JSON.parse(ev.data)}catch(e){return}
+    if(m.topic!==rtTopic)return;
+    const pl=m.payload||{};
+    if(m.event==='phx_reply'&&m.ref===rtJoinRef){
+      if(pl.status==='ok'){rtTries=0;rtSet('on');rtKick(0)}   /* rattrapage de ce qui a pu arriver pendant la coupure */
+      else{rtSet('error','abonnement refusé');try{ws.close()}catch(e){}rtRetry(true)}
+    }else if(m.event==='system'&&pl.status==='error'){
+      rtSet('error','activez le temps réel sur la table : relancez supabase-motor.sql');try{ws.close()}catch(e){}rtRetry(true)
+    }else if(m.event==='postgres_changes'){
+      const rec=pl.data&&pl.data.record;
+      if(rec&&(rec.version===rtLastW||(SB.ver!=null&&rec.version<=SB.ver)))return;   /* écho de notre propre écriture */
+      rtKick(300)
+    }else if(m.event==='phx_error'||m.event==='phx_close'){try{ws.close()}catch(e){}}};
+  ws.onclose=()=>{if(rtWs!==ws)return;rtWs=null;clearInterval(rtHb);clearInterval(rtTokT);if(rtState!=='error')rtSet(rtWanted()?'connecting':'off');rtRetry(rtState==='error')};
+  ws.onerror=()=>{try{ws.close()}catch(e){}}}
 
-function syncInfo() {
-  if (!syncOn()) return 'Désactivée';
-  return ({ sync: 'Synchronisation…', pending: 'Modifications en attente…', offline: 'Hors ligne : envoi dès le retour d\'internet', error: 'Échec, nouvel essai automatique' }[syncState])
-    || (syncLast ? 'Dernière synchro à ' + hhmm(syncLast) : 'Pas encore synchronisé');
-}
-function setSync(st) {
-  syncState = st;
-  const info = $('#syncInfo'); if (info) info.textContent = syncInfo();
-  let b = $('#syncBadge');
-  if (!syncOn()) { if (b) b.style.display = 'none'; return; }
-  if (!b) {
-    const bar = $('.topbar'); if (!bar) return;
-    b = document.createElement('span'); b.id = 'syncBadge'; b.style.cursor = 'pointer'; b.onclick = () => syncNow();
-    bar.insertBefore(b, bar.querySelector('.ms-auto'));
-  }
-  const m = { sync: ['fa-rotate fa-spin', 'bg-info', 'Synchro…'], pending: ['fa-cloud-arrow-up', 'bg-warning text-dark', 'En attente'], offline: ['fa-cloud-arrow-up', 'bg-warning text-dark', 'Hors ligne'], error: ['fa-triangle-exclamation', 'bg-danger', 'Erreur'] }[st]
-    || ['fa-circle-check', 'bg-success', syncLast ? hhmm(syncLast) : 'OK'];
-  b.style.display = ''; b.className = 'badge rounded-pill ' + m[1]; b.title = syncInfo();
-  b.innerHTML = `<i class="fa-solid ${m[0]}"></i> <span class="d-none d-sm-inline">${m[2]}</span>`;
-}
-function scheduleSync(delay = 1200) {
-  if (!canSync()) return;
-  clearTimeout(syncTimer); setSync(navigator.onLine === false ? 'offline' : 'pending');
-  syncTimer = setTimeout(() => syncNow(true), delay);
-}
-const typing = () => { const a = document.activeElement; return !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && $('#view').contains(a)); };
-function softRender() { if (typing()) pendingRender = true; else render(); } // ne coupe pas une saisie en cours
-/* Fusion + envoi vers UN stockage distant (GitHub ou Supabase). Renvoie true si les données locales ont changé. */
-async function syncBackend(kind, quick) {
-  const isSb = kind === 'sb';
-  let done = false, changed = false, ver = null, lastSv = null;
-  const view = () => JSON.stringify([db.schools, db.sessions, db.off, db.pay]);
-  // Supabase, synchro automatique : si la version distante n'a pas bougé et qu'on n'a rien changé, on s'arrête (aucun téléchargement)
-  if (isSb && quick && sb.ver != null && sb.h) { initMeta(); const v = await sbVer(); if (v != null && v === sb.ver && hashS(canonS(snapshot())) === sb.h) return false; }
-  for (let i = 0; i < 3 && !done; i++) {
-    const cur = isSb ? await sbGet() : await ghApi('GET', null, SYNC_FILE);
-    let remote = null;
-    if (isSb) ver = cur ? cur.version : null;
-    if (cur) { if (isSb) remote = cur.data; else { if (!cur.content) throw new Error('fichier de synchronisation trop volumineux'); remote = dec(cur.content); } }
-    if (remote) { const before = view(); mergeSync(remote); if (view() !== before) { changed = true; try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) {} } }
-    initMeta();
-    const snap = snapshot();
-    if (remote && canonS(snap) === canonS(remote)) { done = true; break; } // rien à envoyer
-    try { if (isSb) ver = await sbPut(snap, cur); else await ghApi('PUT', { message: 'sync ' + new Date().toISOString(), content: enc(snap), sha: cur ? cur.sha : undefined }, SYNC_FILE); done = true; }
-    catch (e) { if (e.status === 409 || e.status === 422) { if (e.sv != null) lastSv = e.sv; continue; } throw e; } // un autre appareil a écrit entre-temps : on refusionne
-  }
-  if (!done) throw Object.assign(new Error(isSb ? 'conflit de version persistant' + (lastSv != null ? ' (serveur : ' + lastSv + ')' : '') + '. Fermez l\'application sur les autres appareils/onglets, mettez la page à jour puis réessayez' : 'conflit, nouvel essai plus tard'), { status: 409 });
-  if (isSb) { initMeta(); sb.ver = ver; sb.h = hashS(canonS(snapshot())); sbSave(); }
-  return changed;
-}
-async function syncNow(silent, only) {
-  if (only && !(only === 'sb' ? sbOn() : ghOn())) return;
-  if (!canSync()) { if (!silent) toast(sb.sync && !sb.refresh ? 'Connectez-vous à Supabase (e-mail + mot de passe)' : 'Cochez la synchronisation et remplissez les identifiants (GitHub ou Supabase)'); return; }
-  if (syncBusy) { syncAgain = true; return; }
-  clearTimeout(syncTimer);
-  if (navigator.onLine === false) return setSync('offline');
-  syncBusy = true; setSync('sync');
-  const kinds = [ghOn() && 'gh', sbOn() && 'sb'].filter(Boolean).filter(k => !only || k === only), names = { gh: 'GitHub', sb: 'Supabase' }, errs = []; let changed = false, ok = 0;
-  const cnt = () => ({ s: db.sessions.length, e: db.schools.length, o: db.off.length, p: Object.keys(db.pay).length }), c0 = cnt();
-  try {
-    // si l'un des deux stockages apporte du nouveau, on repasse sur l'autre pour qu'ils restent identiques
-    for (let pass = 0; pass < (kinds.length > 1 ? 2 : 1); pass++) {
-      let again = false;
-      for (const k of kinds) {
-        if (errs.some(e => e.k === k)) continue; // ce stockage a échoué : on ne réessaie pas dans cette synchro
-        try { const c = await syncBackend(k, silent); if (pass === 0) ok++; if (c) { changed = true; again = true; } }
-        catch (e) { errs.push({ k, e }); console.warn('Synchro ' + names[k], e); }
-      }
-      if (!again) break;
-    }
-    if (ok) { syncLast = Date.now(); localStorage.setItem('suiviHeuresLastSync', syncLast); }
-    if (changed) {
-      softRender();
-      const c1 = cnt(), src = kinds.map(k => names[k]).join(' + '), d = c1.s - c0.s;
-      if (!c0.s && !c0.o && !c0.p) { if (c1.s || c1.o || c1.p) toast(`✅ Restauration effectuée depuis ${src} : ${c1.s} séance(s), ${c1.e} école(s)`, 7000); } // appareil vide : les données viennent d'être récupérées (rien à signaler si seules les écoles par défaut ont été alignées)
-      else toast('🔄 Données mises à jour depuis un autre appareil (' + src + ')' + (d ? ' : ' + (d > 0 ? '+' : '') + d + ' séance(s)' : ''), 4000);
-    }
-    if (errs.length) {
-      const net = errs.every(x => !x.e.status);
-      setSync(net ? 'offline' : 'error');
-      if (!silent) toast('Synchronisation : ' + errs.map(x => names[x.k] + ' → ' + (x.e.status ? x.e.message : 'pas de connexion')).join(' ; '), 6000);
-    } else { setSync('ok'); if (!silent && !changed) toast('Synchronisation terminée (' + kinds.map(k => names[k]).join(' + ') + ')'); }
-  } finally { syncBusy = false; if (syncAgain) { syncAgain = false; scheduleSync(1000); } }
-}
-const autoSync = () => { if (syncOn() && Date.now() - lastTry > 10000) { lastTry = Date.now(); syncNow(true); } };
+/* ===== Synchronisation : un même moteur de fusion, un « stockage distant » par service ===== */
+const SYKSB='mmp_syncbase_sb';   /* chaque service a SA base : un stockage en retard ne doit jamais faire croire qu'on a supprimé des données */
+class SyCancel extends Error{}
+const syNames={gh:'GitHub',sb:'Supabase'};
+async function syncOne(kind,manual){
+  const isSb=kind=='sb',BK=isSb?SYKSB:SYNCK,g=D.s.gh,label=syNames[kind];let base=null,changed=false;
+  try{base=JSON.parse(localStorage.getItem(BK))}catch(e){}
+  if(base&&!Array.isArray(base.vehicles))base=null;
+  /* Supabase, synchro automatique : si la version distante n'a pas bougé et qu'on n'a rien changé, on s'arrête (pas de téléchargement) */
+  if(isSb&&!manual&&base&&SB.ver!=null){const v=await suVer();if(v!=null&&v===SB.ver&&eq(canon(DB.list.map(stripV)),canon(base.vehicles)))return false}
+  const path=isSb?'':syPath(g),q='?ref='+encodeURIComponent(g.branch);
+  for(let i=0;i<3;i++){
+    let sha,ver,remote=null,o=null;
+    if(isSb){const c=await suGet();if(c){ver=c.ver;o=c.o}}
+    else{const r=await api(path,{q});
+      if(r.ok){const j=await r.json();sha=j.sha;let txt;
+        if(j.content&&j.encoding=='base64')txt=new TextDecoder().decode(Uint8Array.from(atob(j.content.replace(/\s/g,'')),c=>c.charCodeAt(0)));
+        else{const rr=await api(path,{q,raw:1});if(!rr.ok)throw new Error(herr(rr.status));txt=await rr.text()}
+        try{o=JSON.parse(txt)}catch(e){throw new Error('Fichier de synchronisation illisible')}}
+      else if(r.status!=404)throw new Error(herr(r.status))}
+    if(o){if(!validB(o))throw new Error(badB(o));remote=(o.version>=3?o.data.vehicles:[o.data]).map(stripV)}
+    const local=DB.list.map(stripV);let merged;
+    if(!remote)merged=local;
+    else if(!base&&isPristine())merged=remote;                                   /* appareil vide : on récupère simplement les données */
+    else{
+      if(!base&&!manual)throw new Error('Première synchronisation avec '+label+' : appuyez sur « Synchroniser maintenant » (onglet Sauvegarde)');
+      if(!base&&i==0&&!confirm('Première synchronisation de cet appareil avec '+label+'.\n\nLes données de cet appareil et celles de '+label+' vont être FUSIONNÉES (rien n\'est effacé). Si les deux appareils ont chacun créé leur propre véhicule, vous aurez deux véhicules : supprimez simplement celui en trop.\n\nContinuer ?'))throw new SyCancel();
+      merged=mAll(base?base.vehicles:[],local,remote)}
+    const mj=JSON.stringify(merged);                                              /* instantané figé avant toute attente réseau */
+    if(!eq(canon(merged),canon(local))){applySync(mj);changed=true}
+    if(!remote||!eq(canon(merged),canon(remote))){
+      const pl='{"app":"motor-manager-pro","kind":"sync","version":3,"exportedAt":"'+new Date().toISOString()+'","appVersion":"'+APP_VER+'","data":{"vehicles":'+mj+'}}';
+      if(isSb){const p=await suPut(JSON.parse(pl),remote?{ver}:null);
+        if(p.conflict){if(i<2){base={vehicles:JSON.parse(mj)};continue}throw new Error('Supabase : conflit de version persistant (attendue '+(remote?ver:'aucune ligne')+', sur le serveur '+(p.sv==null?'aucune':p.sv)+'). Fermez l\'application sur les autres appareils/onglets, puis « Mettre à jour l\'application » et réessayez')}
+        ver=p.ver}
+      else{const body={message:'Synchronisation Motor Manager Pro',content:b64(pl),branch:g.branch};
+        if(sha)body.sha=sha;
+        const p=await api(path,{m:'PUT',b:body});
+        if(!p.ok){if((p.status==409||p.status==422)&&i<2){base={vehicles:JSON.parse(mj)};continue}throw new Error(herr(p.status))}}}
+    localStorage.setItem(BK,'{"vehicles":'+mj+'}');
+    if(isSb){SB.ver=ver;suSave()}
+    break}
+  return changed}
+/* Services à synchroniser : ceux dont l'interrupteur est activé et qui sont configurés ; GitHub et Supabase peuvent l'être ensemble */
+const syReady={gh:()=>{const g=D.s.gh;return !!(tok()&&g.owner&&g.repo)},sb:suReady};
+const syOn={gh:()=>!!D.s.gh.sync,sb:()=>!!SB.sync};
+const autoKinds=()=>['gh','sb'].filter(k=>syOn[k]()&&syReady[k]());
+async function ghSync(manual,only){
+  if(syncing){syAgain=true;return}
+  let kinds=autoKinds();if(!kinds.length&&manual)kinds=['gh','sb'].filter(k=>syReady[k]());
+  if(only)kinds=kinds.filter(k=>k==only);
+  if(!kinds.length){if(manual)toast('Configuration incomplète : renseignez GitHub (propriétaire, dépôt, jeton) ou connectez-vous à Supabase',1);return}
+  syncing=true;syStat('pending');
+  const errs=[];let changed=false,ok=0,cancel=false;
+  try{
+    /* si un service apporte du nouveau, on repasse sur l'autre pour qu'ils restent identiques */
+    for(let pass=0;pass<(kinds.length>1?2:1)&&!cancel;pass++){let again=false;
+      for(const k of kinds){if(cancel||errs.some(x=>x.k==k))continue;
+        try{const c=await syncOne(k,manual);if(pass==0)ok++;if(c){changed=true;again=true}}
+        catch(e){if(e instanceof SyCancel){cancel=true}else errs.push({k,e})}}
+      if(!again)break}
+    if(cancel){syStat('none','');return}
+    if(ok){M.syLast=new Date().toISOString()}
+    if(errs.length){const msg=errs.map(x=>(kinds.length>1?syNames[x.k]+' → ':'')+x.e.message).join(' ; ');syStat('fail',msg);if(manual)toast(msg,1)}
+    else{syStat('ok','');
+      if(manual)toast(changed?'Synchronisé ('+kinds.map(k=>syNames[k]).join(' + ')+') : données mises à jour':'Synchronisé ('+kinds.map(k=>syNames[k]).join(' + ')+') : tout est à jour');
+      else if(changed)toast('Données mises à jour depuis un autre appareil')}
+    if(changed&&V=='bak'&&!editing())render()}
+  catch(e){syStat('fail',e.message);if(manual)toast(e.message,1)}
+  finally{syncing=false;if(syAgain){syAgain=false;setTimeout(autoSync,1500)}}}
+function autoSync(){if(!autoKinds().length||!navigator.onLine||document.visibilityState=='hidden')return;if(syncing){syAgain=true;return}ghSync(false)}
+function syncSoon(){if(!autoKinds().length)return;clearTimeout(syT);syT=setTimeout(autoSync,1500)}
+function syncToggle(on){D.s.gh.sync=!!on;localStorage.setItem(KEY,JSON.stringify(DB));syIcon();if(on){ghCfg();ghSync(true)}else toast('Synchronisation GitHub désactivée')}
+function suCfg(){const x=i=>$('#'+i);if(!x('su_url'))return;const was=SB.sync;
+  SB.url=x('su_url').value.trim().replace(/\/+$/,'');SB.key=x('su_key').value.replace(/\s+/g,'');SB.email=x('su_email').value.trim();suSave();return was}
+async function suLogin(){
+  try{suCfg();const pw=$('#su_pw').value;
+    if(!SB.url||!SB.key||!SB.email||!pw)return toast('Remplissez l\'URL, la clé, l\'e-mail et le mot de passe',1);
+    const r=await suFetch(SB.url+'/auth/v1/token?grant_type=password',{method:'POST',headers:{apikey:SB.key,'Content-Type':'application/json'},body:JSON.stringify({email:SB.email,password:pw})});
+    if(!r.ok)throw await suErr(r,'connexion refusée');
+    suSess(await r.json());$('#su_pw').value='';toast('Connecté à Supabase');render();syIcon();if(SB.sync){rtStop();rtConnect()}}
+  catch(e){toast(e.message,1)}}
+function suLogout(){SB.access=SB.refresh='';SB.exp=0;SB.sync=false;suSave();rtStop();syIcon();render();toast('Déconnecté de Supabase')}
+function suToggle(on){suCfg();SB.sync=!!on;suSave();syIcon();if(on){if(!suReady()){SB.sync=false;suSave();render();return toast('Connectez-vous d\'abord à Supabase',1)}ghSync(true);rtConnect()}else{rtStop();toast('Synchronisation Supabase désactivée')}}
+const syncCard=()=>{const g=D.s.gh;return`<div class="card p-3 mb-3"><b><i class="fa-solid fa-arrows-rotate"></i> Synchronisation entre appareils</b>
+  <div class="alert alert-info small my-2">Tous vos téléphones partagent <b>un seul fichier</b> dans le dépôt GitHub configuré ci-dessus (<code>${esc(bdir(g))}sync/motor-manager-sync.json</code>). À chaque synchronisation, l'appareil <b>fusionne</b> ses changements avec ceux des autres (ajouts, modifications, suppressions) : rien n'est remplacé en bloc. Sur un appareil vide, la première synchronisation récupère simplement les données. Configurez <b>le même dépôt, la même branche, le même dossier et un jeton</b> sur chaque appareil. Si deux appareils modifient le <b>même</b> enregistrement en même temps, celui qui synchronise en dernier l'emporte.</div>
+  <div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" id="gh_sync" ${g.sync?'checked':''} onchange="syncToggle(this.checked)"><label class="form-check-label" for="gh_sync">Synchronisation automatique (à l'ouverture, après chaque modification, puis toutes les 90 s)</label></div>
+  <div id="syst" class="my-2">${syStatus()}</div>
+  <button class="btn btn-acc btn-sm" onclick="ghCfg();ghSync(true)"><i class="fa-solid fa-arrows-rotate"></i> Synchroniser maintenant</button></div>`};
 
-/* ---------- Graphiques ---------- */
-function drawCharts() {
-  Chart.defaults.color = dark ? '#cbd3ea' : '#22262E'; Chart.defaults.borderColor = dark ? 'rgba(255,255,255,.12)' : 'rgba(0,0,0,.1)';
-  const t = monthTotals(Y), mk = (id, label, data, color, type) => { const c = $('#' + id); if (c) charts.push(new Chart(c, { type, data: { labels: MOIS.map(m => m.slice(0, 3)), datasets: [{ label, data, backgroundColor: color, borderColor: color, tension: .35, fill: false }] }, options: { plugins: { legend: { position: 'bottom' } } } })); };
-  mk('c1', 'Revenu (DH)', t.map(x => x.i), '#0E8FA0', page === 'annual' ? 'line' : 'bar');
-  mk('c2', 'Heures', t.map(x => x.h), '#F2A33A', 'bar');
-}
+const supCard=()=>`<div class="card p-3 mb-3"><b><i class="fa-solid fa-bolt"></i> Synchronisation Supabase</b>
+  <div class="alert alert-info small my-2">Peut fonctionner <b>en même temps que GitHub</b> : les deux stockages sont alors tenus à jour avec les mêmes données (fusion enregistrement par enregistrement, comme pour GitHub). Table <code>sync_motor</code> (voir <code>supabase-motor.sql</code>). Mêmes URL, clé et compte sur chaque appareil. Utilisez la clé <b>publique</b> (anon / publishable), <b>jamais</b> la clé secrète.</div>
+  <div class="row g-2 mb-2"><div class="col-md-6"><input id="su_url" class="form-control form-control-sm" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" placeholder="URL du projet (https://xxxx.supabase.co)" value="${esc(SB.url||'')}" onchange="suCfg()"></div>
+  <div class="col-md-6"><input id="su_key" type="password" class="form-control form-control-sm" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" placeholder="Clé publique (anon / publishable)" value="${esc(SB.key||'')}" onchange="suCfg()"></div>
+  <div class="col-md-5"><input id="su_email" type="email" class="form-control form-control-sm" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="username" placeholder="E-mail du compte" value="${esc(SB.email||'')}" onchange="suCfg()"></div>
+  <div class="col-md-4"><input id="su_pw" type="password" class="form-control form-control-sm" autocomplete="current-password" placeholder="Mot de passe (non enregistré)"></div>
+  <div class="col-md-3 d-flex gap-2"><button class="btn btn-acc btn-sm" onclick="suLogin()">Se connecter</button>${SB.refresh?'<button class="btn btn-outline-danger btn-sm" onclick="suLogout()">Déconnexion</button>':''}</div></div>
+  <div class="small text-muted mb-2">${suReady()?'Connecté : '+esc(SB.email||''):'Non connecté'} <span id="rtst" class="ms-2">${rtLabel()}</span></div>
+  <div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" id="su_sync" ${SB.sync?'checked':''} onchange="suToggle(this.checked)"><label class="form-check-label" for="su_sync">Synchronisation automatique via Supabase (à l'ouverture, après chaque modification, puis toutes les 90 s)</label></div>
+  <button class="btn btn-acc btn-sm" onclick="suCfg();ghSync(true)"><i class="fa-solid fa-arrows-rotate"></i> Synchroniser maintenant</button></div>`;
 
-/* ---------- Exports ---------- */
-const sl = () => sch().name.replace(/[^\w\u00C0-\u017F]+/g, '-'); // nom d'école utilisable dans un nom de fichier
-function xlsSave(wb, name) { saveBlob(new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), name); }
-const dash = n => n ? n : '-';
-// Jours non travaillés (fériés / vacances / absences) : jamais comptés dans les heures ni le revenu
-const offsIn = prefix => db.off.filter(o => o.school === db.current && o.date.startsWith(prefix)).sort((a, b) => a.date.localeCompare(b.date)); // prefix : 'AAAA' ou 'AAAA-MM'
-const offStat = l => ({ ferie: l.filter(o => o.type === 'ferie').length, vacances: l.filter(o => o.type === 'vacances').length, absent: l.filter(o => o.type === 'absent').length, n: l.length });
-const offTxt = st => [st.ferie && `${st.ferie} férié(s)`, st.vacances && `${st.vacances} vacances`, st.absent && `${st.absent} absence(s)`].filter(Boolean).join(', ');
-const offCell = prefix => { const st = offStat(offsIn(prefix)); return st.n ? offTxt(st) : '-'; };
-const offKpi = (label, prefix) => { const st = offStat(offsIn(prefix)); return kpi2(label, st.n || '-', st.n ? offTxt(st) : 'Aucun'); };
-const offSummary = st => [['Jours non travaillés (non comptés)', st.n ? `${st.n} jour(s)` : 'Aucun'], ['Dont jours fériés', st.ferie], ...(isEcole(sch()) ? [['Dont jours de vacances', st.vacances]] : []), ['Dont jours d\'absence', st.absent]];
-const hasPlan = sc => Object.values((sc || sch()).sched || {}).some(h => +h > 0);
-const horsPlan = x => hasPlan() && (!planOf(x.date) || Math.abs(x.hours - planOf(x.date)) > 0.001); // travaillé hors emploi du temps : jour non prévu ou heures différentes
-const minDate = (a, b) => (a < b ? a : b);
-const inPlan = o => !hasPlan() || planOf(o.date) > 0; // jour non compté qui tombe un jour prévu à l'emploi du temps
-const isoToday = () => { const d = new Date(); return iso(d.getFullYear(), d.getMonth(), d.getDate()); };
-const addDays = (dt, n) => { const d = new Date(dt + 'T00:00:00'); d.setDate(d.getDate() + n); return iso(d.getFullYear(), d.getMonth(), d.getDate()); };
-// Jours prévus à l'emploi du temps mais jamais saisis (ni séance, ni férié/vacances/absence), entre from et to ; rien avant la 1re saisie de l'école
-function gapDays(sid, from, to) {
-  const sc = db.schools.find(x => x.id === sid); if (!sc || !hasPlan(sc)) return [];
-  const have = new Set(), out = []; let first = '';
-  [...db.sessions, ...db.off].forEach(x => { if (x.school === sid) { have.add(x.date); if (!first || x.date < first) first = x.date; } });
-  if (!first) return [];
-  for (let d = first > from ? first : from; d <= to; d = addDays(d, 1)) { const h = +(sc.sched || {})[wdi(d)] || 0; if (h > 0 && !have.has(d)) out.push({ date: d, h }); }
-  return out;
-}
-const dayLines = (prefix, rs, ro, keepOff = () => true) => [...mine().filter(x => x.date.startsWith(prefix)).map(x => ({ d: x.date, r: rs(x), hors: horsPlan(x) })), ...offsIn(prefix).filter(keepOff).map(o => ({ d: o.date, off: true, r: ro(o) }))].sort((a, b) => a.d.localeCompare(b.d));
-async function xlsMonth() {
-  const t = sum(byMonth(Y, M)), pre = `${Y}-${pad(M + 1)}`, st = offStat(offsIn(pre));
-  const lines = dayLines(pre, x => [x.date, wd(x.date), horsPlan(x) ? 'Travaillé — hors emploi du temps' : 'Travaillé', x.hours, x.rate, inc(x), x.notes], o => [o.date, wd(o.date), `${OFFLBL[o.type]} — non compté`, '', '', '', ''], inPlan);
-  const rows = [['Date', 'Jour', 'Statut', 'Heures', 'Taux (DH)', 'Revenu (DH)', 'Notes'], ...lines.map(x => x.r), ['Total', '', '', dash(t.h), '', dash(t.i), ''], [], ...offSummary(st).map(([a, b]) => [a, '', '', b]),
-    ['Jours hors emploi du temps', '', '', lines.filter(x => x.hors).length], ['Jours prévus non saisis', '', '', gapDays(db.current, pre + '-01', minDate(pre + '-' + pad(dim(Y, M)), addDays(isoToday(), -1))).length]];
-  const ti = lines.length + 1, file = `rapport-${sl()}-${MOIS[M]}-${Y}.xlsx`;
-  if (await xlsLogo([{ name: MOIS[M], title: `Rapport mensuel — ${MOIS[M]} ${Y}`, rows, cols: [12, 12, 22, 10, 12, 14, 30], num: [3, 4, 5], total: ti, grey: new Set(lines.map((x, i) => x.off ? i + 1 : -1)), hors: new Set(lines.map((x, i) => x.hors ? i + 1 : -1)) }], file)) return;
-  const ws = XLSX.utils.aoa_to_sheet(rows); ws['!cols'] = [12, 12, 22, 10, 12, 14, 30].map(w => ({ wch: w }));
-  Object.keys(ws).forEach(k => { if (k[0] !== '!' && typeof ws[k].v === 'number' && +k.replace(/[A-Z]+/, '') <= ti + 1) ws[k].z = '#,##0.00'; });
-  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, MOIS[M]); xlsSave(wb, file);
-}
-async function xlsYear() {
-  const t = monthTotals(Y), tot = sum(mine().filter(x => yearOf(x) === Y)), stY = offStat(offsIn(String(Y))), mst = i => offStat(offsIn(`${Y}-${pad(i + 1)}`));
-  const sRows = [['Mois', 'Jours', 'Heures', 'Revenu (DH)', 'Jours fériés', 'Jours vacances', 'Jours absence'],
-    ...t.map((x, i) => { const o = mst(i); return [MOIS[i], dash(x.d), dash(x.h), dash(x.i), dash(o.ferie), dash(o.vacances), dash(o.absent)]; }),
-    ['Total', dash(tot.d), dash(tot.h), dash(tot.i), dash(stY.ferie), dash(stY.vacances), dash(stY.absent)], [],
-    ['Les jours fériés, vacances et absences ne sont pas comptés dans les heures ni dans le revenu.']];
-  const lines = dayLines(String(Y), x => [x.date, wd(x.date), horsPlan(x) ? 'Travaillé — hors emploi du temps' : 'Travaillé', x.hours, x.rate, inc(x), x.notes], o => [o.date, wd(o.date), `${OFFLBL[o.type]} — non compté`, '', '', '', '']);
-  const dRows = [['Date', 'Jour', 'Statut', 'Heures', 'Taux', 'Revenu', 'Notes'], ...lines.map(x => x.r)], file = `bilan-annuel-${sl()}-${Y}.xlsx`;
-  if (await xlsLogo([{ name: 'Synthèse ' + Y, title: `Bilan annuel — ${Y}`, rows: sRows, cols: [14, 12, 12, 14, 14, 14, 14], num: [3], total: 13 },
-    { name: 'Détails', title: `Détail des jours — ${Y}`, rows: dRows, cols: [14, 12, 22, 12, 12, 14, 30], num: [3, 4, 5], grey: new Set(lines.map((x, i) => x.off ? i + 1 : -1)), hors: new Set(lines.map((x, i) => x.hors ? i + 1 : -1)) }], file)) return;
-  const ws = XLSX.utils.aoa_to_sheet(sRows), det = XLSX.utils.aoa_to_sheet(dRows);
-  ws['!cols'] = [14, 12, 12, 14, 14, 14, 14].map(w => ({ wch: w })); det['!cols'] = [14, 12, 22, 12, 12, 14, 30].map(w => ({ wch: w }));
-  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Synthèse ' + Y); XLSX.utils.book_append_sheet(wb, det, 'Détails'); xlsSave(wb, file);
-}
-// Bilan général pour les PDF : ce qui est gagné, déjà encaissé, reste à encaisser, mois payés / non payés
-const frDate = d => d.split('-').reverse().join('/');
-const money = n => (n ? fmtP(n) : '0,00') + ' DH';
-const payInfo = (y, m) => { const p = db.pay[payKey(y, m)]; return p && p.paid ? p : null; };
-function paySummary(y) {
-  const t = monthTotals(y), act = MOIS.map((_, m) => m).filter(m => t[m].i > 0 || payInfo(y, m));
-  const paid = act.filter(m => payInfo(y, m)), unpaid = act.filter(m => !payInfo(y, m));
-  return { paid, unpaid, enc: MOIS.reduce((a, _, m) => a + paidOf(y, m), 0), due: due(y) };
-}
-const listMois = l => l.length ? l.map(m => MOIS[m]).join(', ') : 'Aucun';
-function pdfDoc(title, period, head, body, summary, grey, extra, hors) {
-  const { jsPDF } = window.jspdf, p = new jsPDF(), navy = () => p.setTextColor(30, 42, 82), sc = sch();
-  let tx = 14;
-  if (sc.logo) { // logo de l'école, ratio conservé (18 mm de haut, 40 mm de large au maximum)
-    try { const ar = sc.logoAR || 1; let hh = 18, ww = hh * ar; if (ww > 40) { ww = 40; hh = 40 / ar; } p.addImage(sc.logo, /^data:image\/jpeg/.test(sc.logo) ? 'JPEG' : 'PNG', 14, 8 + (18 - hh) / 2, ww, hh); tx = 14 + ww + 5; } catch (e) { console.warn(e); }
-  }
-  p.setFontSize(16); navy(); p.text(sc.name, tx, 18);
-  p.setFontSize(12); navy(); p.text(`${title} — ${period}`, tx, 27);
-  let y = 34;
-  if (summary && summary.length) {
-    p.setFontSize(11); navy(); p.text('Bilan général', 14, y + 2);
-    p.autoTable({ startY: y + 5, body: summary, theme: 'grid', styles: { fontSize: 10 }, columnStyles: { 0: { fontStyle: 'bold', cellWidth: 70, fillColor: [241, 245, 251] } } });
-    y = p.lastAutoTable.finalY + 9;
-    p.setFontSize(11); navy(); p.text('Détail', 14, y); y += 3;
-  }
-  p.autoTable({
-    startY: y, head: [head], body, headStyles: { fillColor: [30, 42, 82] }, alternateRowStyles: { fillColor: [241, 245, 251] },
-    didParseCell: d => {
-      if (d.section !== 'body') return;
-      // jours non comptés (férié / vacances / absence) : gris italique
-      if (grey && grey.has(d.row.index)) {
-        d.cell.styles.textColor = [130, 138, 160];
-        d.cell.styles.fontStyle = 'italic';
-      }
-      // jours travaillés hors emploi du temps : fond orange clair + texte orange foncé + gras
-      if (hors && hors.has(d.row.index)) {
-        d.cell.styles.fillColor = [255, 236, 205];   // fond orange très clair
-        d.cell.styles.textColor = [160, 90, 0];      // texte orange foncé
-        d.cell.styles.fontStyle = 'bold';
-      }
-    }
-  });
-  if (extra && extra.body.length) {
-    let y2 = p.lastAutoTable.finalY + 9; if (y2 > 262) { p.addPage(); y2 = 20; }
-    p.setFontSize(11); navy(); p.text(extra.title, 14, y2);
-    p.autoTable({ startY: y2 + 3, head: [extra.head], body: extra.body, headStyles: { fillColor: [130, 138, 160] } });
-  }
-  return { save: name => saveBlob(p.output('blob'), name) };
-}
-function pdfMonth() {
-  const t = sum(byMonth(Y, M)), ps = paySummary(Y), pi = payInfo(Y, M), pre = `${Y}-${pad(M + 1)}`, st = offStat(offsIn(pre));
+/* ===== Stockage protégé (le navigateur n'efface pas les données automatiquement) ===== */
+async function storageInfo(){const e=$('#stinfo');if(!e)return;let p=null,u=null;
+  try{if(navigator.storage&&navigator.storage.persisted)p=await navigator.storage.persisted();if(navigator.storage&&navigator.storage.estimate){const x=await navigator.storage.estimate();u=x.usage}}catch(_){}
+  e.innerHTML='Stockage de l\'appareil : '+(p===true?'<span class="badge text-bg-success">protégé</span>':p===false?'<span class="badge text-bg-warning">non protégé</span> <button class="btn btn-sm btn-outline-dark ms-1" onclick="askPersist()">Demander la protection</button>':'<span class="text-muted">information indisponible</span>')+(u!=null?' · utilisé : '+(u/1048576).toFixed(1)+' Mo':'')}
+async function askPersist(){try{const ok=await navigator.storage.persist();toast(ok?'Stockage protégé : le navigateur ne l\'effacera pas automatiquement':'Demande refusée par le navigateur (installez l\'app sur l\'écran d\'accueil puis réessayez)',!ok)}catch(e){toast('Non pris en charge sur cet appareil',1)}storageInfo()}
+try{if(navigator.storage&&navigator.storage.persisted)navigator.storage.persisted().then(p=>p?0:navigator.storage.persist&&navigator.storage.persist()).catch(()=>{})}catch(e){}
 
-  // jours travaillés du mois, triés par date
-  const worked = mine().filter(x => x.date.startsWith(pre)).sort((a, b) => a.date.localeCompare(b.date));
-  // jours off (férié / vacances / absence) du mois, triés par date
-  const offs = offsIn(pre).filter(inPlan);   // Détail : seulement les jours non comptés prévus à l'emploi du temps
+/* ===== Mode hors ligne : état du cache + recomplétion à la demande ===== */
+const askPrecache=()=>{try{navigator.serviceWorker.ready.then(r=>r.active&&r.active.postMessage('precache')).catch(()=>{})}catch(e){}};
+async function offlineInfo(){const e=$('#offinfo');if(!e)return;
+  try{if(typeof caches=='undefined'||!navigator.serviceWorker||!navigator.serviceWorker.controller)throw 0;
+    const ks=(await caches.keys()).filter(k=>k.startsWith('mmp-')).sort();if(!ks.length)throw 0;
+    const urls=(await(await caches.open(ks[ks.length-1])).keys()).map(r=>r.url),
+      need=[['/index.html','la page'],['/app.js','l\'application'],['/styles.css','les styles'],['bootstrap.min.css','Bootstrap'],['font-awesome/6.5.2/css/all.min.css','les icônes (CSS)'],['fa-solid-900.woff2','les icônes (police)'],['chart.umd.min.js','les graphiques'],['xlsx.full.min.js','l\'export Excel'],['jspdf.umd.min.js','l\'export PDF']],
+      miss=need.filter(n=>!urls.some(u=>u.includes(n[0])));
+    e.innerHTML='Mode hors ligne : '+(miss.length?'<span class="badge text-bg-warning">incomplet</span> il manque '+miss.map(m=>m[1]).join(', ')+'. Connectez-vous à Internet et appuyez sur « Préparer le mode hors ligne ».':'<span class="badge text-bg-success">prêt</span> <span class="text-muted">('+urls.length+' fichiers en cache)</span>')}
+  catch(_){e.innerHTML='Mode hors ligne : <span class="badge text-bg-secondary">pas encore actif</span> <span class="text-muted">— ouvrez l\'application une fois avec Internet (adresse https), attendez quelques secondes, puis rouvrez-la.</span>'}}
+function prepOffline(){if(navigator.onLine===false){toast('Connectez-vous à Internet pour préparer le mode hors ligne',1);return}askPrecache();toast('Préparation du mode hors ligne…');setTimeout(offlineInfo,4000);setTimeout(offlineInfo,12000)}
 
-  // fusion chronologique des deux listes
-  const merged = [
-    ...worked.map(s => ({ d: s.date, s })),
-    ...offs.map(o => ({ d: o.date, o }))
-  ].sort((a, b) => a.d.localeCompare(b.d));
+/* ===== Notice « nouvelle version disponible » ===== */
+let updShown=false;
+function showUpd(){if(updShown||typeof document=='undefined'||!document.body)return;updShown=true;
+  try{const b=document.createElement('div');b.id='upd';b.setAttribute('role','alert');b.innerHTML='<span>Une nouvelle version de l\'application est disponible.</span><button type="button" id="upd_go">Mettre à jour</button><button type="button" id="upd_x" aria-label="Plus tard">✕</button>';
+    document.body.appendChild(b);b.querySelector('#upd_go').onclick=()=>location.reload();b.querySelector('#upd_x').onclick=()=>b.remove()}catch(e){}}
+function checkUpdate(){if(typeof fetch!='function'||(navigator.onLine===false))return;
+  try{if(navigator.serviceWorker&&navigator.serviceWorker.getRegistration)navigator.serviceWorker.getRegistration().then(r=>r&&r.update()).catch(()=>{})}catch(e){}
+  fetch('app.js',{cache:'no-store'}).then(r=>r.ok?r.text():'').then(t=>{const m=t.match(/APP_VER\s*=\s*'(\d[^']*)'/);if(m&&m[1]!==APP_VER)showUpd()}).catch(()=>{})}
 
-  const body = [], grey = new Set(), hors = new Set();
+/* ===== Import de l'historique : Excel, CSV ou copier-coller ===== */
+let IMP=null;
+const pad=n=>String(n).padStart(2,'0'),norm=t=>String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+function pd(v,i){if(v instanceof Date&&!isNaN(v))return new Date(v.getTime()+43200000).toISOString().slice(0,10);
+  if(typeof v=='number'&&i==0&&v>20000&&v<80000)return new Date(Math.round((v-25569)*864e5)).toISOString().slice(0,10);
+  if(typeof v=='string'){const t=v.trim();let m=t.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})$/);if(m){let y=+m[3];if(y<100)y+=2000;const mm=+m[2],dd=+m[1];return mm>=1&&mm<=12&&dd>=1&&dd<=31?y+'-'+pad(mm)+'-'+pad(dd):null}
+    m=t.match(/^(\d{4})-(\d{2})-(\d{2})/);if(m)return m[1]+'-'+m[2]+'-'+m[3]}return null}
+function pn(v){if(typeof v=='number')return v;if(typeof v!='string')return NaN;let t=v.replace(/[\s\u00a0\u202f]/g,'').replace(/(dh|mad)$/i,'');if(!/^-?[\d.,]+$/.test(t))return NaN;if(t.includes(',')&&t.includes('.'))t=t.replace(/\./g,'');return parseFloat(t.replace(',','.'))}
+function textRows(t){const l=t.split(/\r?\n/).filter(x=>x.trim()),f=l[0]||'',dl=[';','\t',','].map(d=>[d,f.split(d).length]).sort((a,b)=>b[1]-a[1])[0][0];
+  return l.map(line=>{const o=[];let c='',q=false;for(let i=0;i<line.length;i++){const h=line[i];if(h=='"'){if(q&&line[i+1]=='"'){c+='"';i++}else q=!q}else if(h==dl&&!q){o.push(c);c=''}else c+=h}o.push(c);return o.map(x=>x.trim())})}
+function parseRows(kind,rows){const ok=[],bad=[],it=[];
+  rows.forEach(r=>{const di=r.findIndex((c,i)=>pd(c,i)),date=di<0?null:pd(r[di],di);if(!date)return;
+    const nums=r.map((c,i)=>[pn(c),i]).filter(([n,i])=>i!=di&&isFinite(n));
+    if(kind=='km'){const pos=nums.filter(x=>x[0]>0);if(!pos.length)return bad.push({date,why:'compteur manquant'});return ok.push({date,odo:pos[0][0]})}
+    if(!nums.length)return bad.push({date,why:'montant manquant'});const amt=nums[nums.length-1][0];if(!(amt>0))return bad.push({date,why:'montant nul ou négatif'});
+    it.push({date,amt,tx:r.filter((c,i)=>i!=di&&typeof c=='string'&&c.trim()&&!isFinite(pn(c))&&!pd(c,i)).map(x=>x.trim())})});
+  if(kind=='km')return{ok,bad};
+  /* catégories connues + catégories nouvelles du fichier (1er texte d'une ligne à 2 textes), pour un résultat indépendant de l'ordre des lignes et d'une réimportation */
+  const base=kind=='exp'?D.s.ce:D.s.cr,has=(l,t)=>l.some(c=>norm(c)==norm(t)),cand=[];
+  it.forEach(x=>{if(x.tx.length>=2&&!x.tx.some(t=>has(base,t))&&!has(cand,x.tx[0]))cand.push(x.tx[0])});
+  const all=[...base,...cand];
+  it.forEach(x=>{const hit=x.tx.find(t=>has(all,t));let cat,desc;
+    if(hit){cat=all.find(c=>norm(c)==norm(hit));desc=x.tx.filter(t=>t!==hit).join(' ')}else if(x.tx.length>=2){cat=x.tx[0];desc=x.tx.slice(1).join(' ')}else{cat=base.includes('Autres')?'Autres':base[base.length-1];desc=x.tx[0]||''}
+    ok.push({date:x.date,cat,desc,amt:x.amt})});
+  return{ok,bad}}
+const kindOf=n=>/stat/i.test(n)?null:/kilom|compteur|^km/i.test(n)?'km':/rec/i.test(n)?'rev':/d[eé]p|expens|carb|hist/i.test(n)?'exp':null;
+function analyse(items,skipped){const R={km:{ok:[],bad:[],dup:0,read:0},exp:{ok:[],bad:[],dup:0,read:0},rev:{ok:[],bad:[],dup:0,read:0},ce:[],cr:[],skipped};
+  items.forEach(({kind,rows})=>{const q=parseRows(kind,rows);R[kind].read+=q.ok.length+q.bad.length;R[kind].bad.push(...q.bad);R[kind].ok.push(...q.ok)});
+  const work=D.km.map(x=>({date:x.date,odo:x.odo,old:1})),acc=[];
+  srt(R.km.ok,1).forEach(r=>{const w=srt(work,1),same=w.find(x=>x.date==r.date);
+    if(same){same.odo==r.odo?R.km.dup++:R.km.bad.push({date:r.date,why:'un relevé différent existe déjà ('+same.odo+' km)'});return}
+    const p=[...w].reverse().find(x=>x.date<r.date),n=w.find(x=>x.date>r.date&&x.old);
+    if(p&&r.odo<p.odo)return R.km.bad.push({date:r.date,why:'compteur inférieur au relevé précédent ('+p.odo+' km)'});
+    if(n&&r.odo>n.odo)return R.km.bad.push({date:r.date,why:'compteur supérieur au relevé suivant ('+n.odo+' km)'});
+    work.push(r);acc.push(r)});R.km.ok=acc;
+  [['exp','ce'],['rev','cr']].forEach(([k,c])=>{const cnt={},key=r=>r.date+'|'+r.amt+'|'+norm(r.cat)+'|'+norm(r.desc);D[k].forEach(x=>{const q=key(x);cnt[q]=(cnt[q]||0)+1});
+    R[k].ok=R[k].ok.filter(r=>{const q=key(r);if(cnt[q]>0){cnt[q]--;R[k].dup++;return false}return true});
+    R[k].ok.forEach(r=>{if(!D.s[c].some(x=>norm(x)==norm(r.cat))&&!R[c].some(x=>norm(x)==norm(r.cat)))R[c].push(r.cat)})});
+  return R}
+function impShow(R){IMP=R;const tot=R.km.ok.length+R.exp.ok.length+R.rev.ok.length,bad=[...R.km.bad,...R.exp.bad,...R.rev.bad];
+  const row=([k,l])=>{const o=R[k],ds=o.ok.map(x=>x.date).sort();return`<tr><td>${l}</td><td class="num">${o.read}</td><td class="num text-success"><b>${o.ok.length}</b></td><td class="num">${o.dup}</td><td class="num ${o.bad.length?'text-danger':''}">${o.bad.length}</td><td>${ds.length?fd(ds[0])+' → '+fd(ds[ds.length-1]):'-'}</td><td class="num">${k=='km'?'':fm(o.ok.reduce((s,x)=>s+x.amt,0))}</td></tr>`};
+  $('#imp').innerHTML=`<div class="card p-3 mt-3"><b>Aperçu avant import</b><div class="table-responsive"><table class="table table-sm mb-2"><thead><tr><th></th><th class="num">Lignes lues</th><th class="num">À importer</th><th class="num">Déjà présentes</th><th class="num">Rejetées</th><th>Période</th><th class="num">Total</th></tr></thead><tbody>${[['km','Kilométrage'],['exp','Dépenses'],['rev','Recettes']].map(row).join('')}</tbody></table></div>
+  ${R.ce.length||R.cr.length?`<div class="small mb-2">Nouvelles catégories créées : <b>${esc([...R.ce,...R.cr].join(', '))}</b></div>`:''}${R.skipped.length?`<div class="small text-muted mb-2">Feuilles ignorées : ${esc(R.skipped.join(', '))}</div>`:''}
+  ${bad.length?`<div class="small text-danger mb-2">Lignes rejetées (${bad.length}) : ${bad.slice(0,8).map(b=>esc(fd(b.date)+' — '+b.why)).join(' ; ')}${bad.length>8?' …':''}</div>`:''}
+  <div><button class="btn btn-acc" ${tot?'':'disabled'} onclick="impOk()">Importer ${tot} enregistrement${tot>1?'s':''}</button> <button class="btn btn-light" onclick="IMP=null;$('#imp').innerHTML=''">Annuler</button></div></div>`}
+function impOk(){if(!IMP)return;const R=IMP;let n=0;R.km.ok.forEach(r=>{D.km.push({id:uid(),date:r.date,odo:r.odo});n++});
+  ['exp','rev'].forEach(k=>R[k].ok.forEach(r=>{D[k].push({id:uid(),date:r.date,cat:r.cat,desc:r.desc,amt:r.amt,note:''});n++}));
+  R.ce.forEach(c=>D.s.ce.push(c));R.cr.forEach(c=>D.s.cr.push(c));IMP=null;save();render();toast(n+' enregistrements importés : statistiques recalculées')}
+async function impFile(i){const f=i.files[0];if(!f)return;const forced=$('#imp_kind').value;
+  try{const items=[],skipped=[];
+    if(/\.(csv|txt|tsv)$/i.test(f.name)){const k=forced!='auto'?forced:kindOf(f.name.replace(/\.[^.]+$/,''));if(!k){i.value='';return toast('Fichier CSV : choisissez le type de données (Kilométrage, Dépenses ou Recettes)',1)}items.push({kind:k,rows:textRows(await f.text())})}
+    else{const wb=XLSX.read(await f.arrayBuffer(),{cellDates:true});wb.SheetNames.forEach(n=>{const k=/stat/i.test(n)?null:forced!='auto'?forced:kindOf(n);if(k)items.push({kind:k,rows:XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:true,defval:null,cellDates:true})});else skipped.push(n)})}
+    i.value='';if(!items.length)return toast('Aucune feuille reconnue : nommez-les Kilométrage, Dépenses, Recettes, ou choisissez le type',1);impShow(analyse(items,skipped))}
+  catch(e){i.value='';toast('Fichier illisible',1)}}
+function impPaste(){const t=$('#imp_txt').value;if(!t.trim())return toast('Collez d\'abord les lignes',1);impShow(analyse([{kind:$('#imp_pk').value,rows:textRows(t)}],[]))}
+function impTpl(){const wb=XLSX.utils.book_new(),add=(n,h,w)=>{const ws=XLSX.utils.aoa_to_sheet([h]);ws['!cols']=w.map(x=>({wch:x}));XLSX.utils.book_append_sheet(wb,ws,n)};
+  add('Kilométrage',['Date','Compteur (km)'],[14,16]);add('Dépenses',['Date','Catégorie','Description',cu('Montant (DH)')],[14,16,34,14]);add('Recettes',['Date','Catégorie','Description',cu('Montant (DH)')],[14,16,34,14]);
+  const a=XLSX.utils.aoa_to_sheet([['Aide'],['Date : JJ/MM/AAAA (ex. 15/09/2026).'],['Kilométrage : un relevé de compteur par jour, valeurs croissantes.'],['Dépenses / Recettes : une ligne par opération ; plusieurs lignes le même jour sont permises.'],['Catégories existantes — dépenses : '+D.s.ce.join(', ')+' ; recettes : '+D.s.cr.join(', ')+'. Une catégorie inconnue sera créée.'],['Les lignes déjà présentes dans l\'application sont ignorées : réimporter le même fichier est sans risque.']]);a['!cols']=[{wch:110}];XLSX.utils.book_append_sheet(wb,a,'Aide');XLSX.writeFile(wb,'modele-import-motor-manager.xlsx')}
+VW.imp=()=>{const op=`<option value="km">Kilométrage</option><option value="exp">Dépenses</option><option value="rev">Recettes</option>`;
+  return`<div class="row g-3"><div class="col-lg-6"><div class="card p-3 h-100"><b>Importer un fichier Excel ou CSV</b><p class="small text-muted">Un classeur avec des feuilles nommées Kilométrage, Dépenses et Recettes est reconnu automatiquement (la feuille Stats, calculée, est ignorée). Pour un CSV ou une feuille au nom différent, choisissez le type.</p>
+  <div class="row g-2"><div class="col-6"><label class="form-label small">Type de données</label><select class="form-select" id="imp_kind"><option value="auto">Automatique (nom de feuille)</option>${op}</select></div><div class="col-6"><label class="form-label small">Fichier (.xlsx, .xls, .csv)</label><input type="file" class="form-control" accept=".xlsx,.xls,.csv,.txt,.tsv" onchange="impFile(this)"></div></div>
+  <div class="mt-2"><button class="btn btn-outline-dark btn-sm" onclick="impTpl()"><i class="fa-solid fa-file-excel"></i> Télécharger le modèle Excel</button></div></div></div>
+  <div class="col-lg-6"><div class="card p-3 h-100"><b>Copier-coller depuis Excel</b><p class="small text-muted">Copiez des lignes (date, catégorie, description, montant — ou date, compteur) et collez-les ici.</p><div class="row g-2"><div class="col-6"><select class="form-select" id="imp_pk">${op}</select></div><div class="col-6"><button class="btn btn-outline-dark" onclick="impPaste()">Analyser</button></div><div class="col-12"><textarea class="form-control" id="imp_txt" rows="4" placeholder="15/09/2026&#9;Parking&#9;Gare&#9;10"></textarea></div></div></div></div></div>
+  <div id="imp"></div>
+  <div class="alert alert-info small mt-3">Les doublons sont ignorés (réimport sans risque), les compteurs doivent rester croissants, les montants en format français (1 234,50) sont compris. Les dépenses « Carburant » importées comptent dans les dépenses ; pour mesurer la consommation (L/100 km), enregistrez aussi les pleins dans la page Carburant.</div>`};
 
-  merged.forEach((x, i) => {
-    if (x.o) {
-      // jour non compté : gris / italique
-      body.push([x.o.date, wd(x.o.date), OFFLBL[x.o.type], '-', 'Non compté']);
-      grey.add(i);
-    } else {
-      const s = x.s;
-      body.push([s.date, wd(s.date), fmtH(s.hours), fmtP(s.rate), fmtP(inc(s))]);
-      if (horsPlan(s)) hors.add(i);                    // hors emploi du temps : jour non prévu ou heures différentes (rien si l'emploi du temps n'est pas défini)
-    }
-  });
+/* ===== Installation (PWA) : PC, Android, iOS ===== */
+let DIP=null;
+if(typeof addEventListener=='function'){addEventListener('beforeinstallprompt',e=>{e.preventDefault();DIP=e;render()});addEventListener('appinstalled',()=>{DIP=null;toast('Application installée');render()})}
+const standalone=()=>(typeof matchMedia=='function'&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true;
+const plat=()=>{const u=navigator.userAgent||'';return/iPhone|iPad|iPod/.test(u)||(/Macintosh/.test(u)&&navigator.maxTouchPoints>1)?'ios':/Android/.test(u)?'android':'pc'};
+async function doInstall(){if(!DIP)return;DIP.prompt();try{await DIP.userChoice}catch(e){}DIP=null;render()}
+VW.ins=()=>{const pl=plat(),sec=location.protocol=='https:'||location.hostname=='localhost'||location.hostname=='127.0.0.1',card=(k,t,i,h)=>`<div class="col-lg-4"><div class="card p-3 h-100 ${pl==k?'border-warning':''}"><b><i class="fa-solid fa-${i}"></i> ${t} ${pl==k?'<span class="badge text-bg-warning">votre appareil</span>':''}</b><ol class="small mt-2 mb-0 ps-3">${h}</ol></div></div>`;
+  return`${standalone()?'<div class="alert alert-success">L\'application est déjà installée sur cet appareil.</div>':!sec?'<div class="alert alert-warning small"><b>Installation impossible depuis un fichier local.</b> Ouvrez l\'application via une adresse HTTPS (voir « Héberger l\'application » plus bas).</div>':DIP?'<div class="mb-3"><button class="btn btn-acc btn-lg" onclick="doInstall()"><i class="fa-solid fa-download"></i> Installer l\'application</button></div>':'<div class="alert alert-secondary small">Si le bouton d\'installation n\'apparaît pas, suivez les étapes de votre appareil ci-dessous.</div>'}
+  <div class="row g-3 mb-3">${card('pc','PC (Chrome ou Edge)','desktop','<li>Ouvrez l\'adresse HTTPS de l\'application.</li><li>Cliquez sur l\'icône <b>Installer</b> à droite de la barre d\'adresse, ou sur le bouton ci-dessus.</li><li>Autre voie : menu ⋮ › <b>Enregistrer et partager › Installer</b> (Edge : ⋯ › Applications › Installer ce site).</li><li>Une icône apparaît sur le bureau et dans le menu Démarrer.</li>')}
+  ${card('android','Android (Chrome)','mobile-screen','<li>Ouvrez l\'adresse HTTPS dans Chrome.</li><li>Appuyez sur <b>Installer l\'application</b> (bouton ci-dessus ou bandeau du bas).</li><li>Sinon : menu ⋮ › <b>Installer l\'application</b> (ou « Ajouter à l\'écran d\'accueil »).</li><li>L\'icône apparaît dans vos applications.</li>')}
+  ${card('ios','iPhone / iPad (Safari)','apple','<li>Ouvrez l\'adresse HTTPS dans <b>Safari</b>.</li><li>Touchez le bouton <b>Partager</b> (carré avec une flèche).</li><li>Choisissez <b>Sur l\'écran d\'accueil</b>, puis <b>Ajouter</b>.</li><li>Lancez l\'application depuis cette icône : l\'installation iOS ne montre pas de bouton automatique.</li>')}</div>
+  <div class="card p-3 mb-3"><b><i class="fa-solid fa-screwdriver-wrench"></i> L'application ne s'ouvre pas sur le téléphone ?</b><ol class="small mt-2 mb-2 ps-3"><li>Ouvrez l'adresse <b>https://…github.io/…</b> dans Chrome : un fichier téléchargé ou ouvert depuis le gestionnaire de fichiers (file://, content://) ne peut ni s'installer ni utiliser le mode hors ligne.</li><li>Avec internet, appuyez sur <b>Réparer</b> ci-dessous (vide le cache de cette application seulement), puis rouvrez-la.</li><li>Si l'ancienne icône reste cassée : désinstallez-la (appui long › Désinstaller), rouvrez l'adresse dans Chrome et réinstallez.</li><li>Après chaque mise à jour des fichiers sur GitHub, attendez 1 à 2 minutes avant de recharger.</li></ol><button class="btn btn-outline-dark btn-sm" onclick="mmpRepair()"><i class="fa-solid fa-rotate"></i> Réparer l'application</button></div>
+  <div class="alert alert-info small mb-0"><b>Plusieurs appareils</b> : chaque appareil (PC, téléphone, application installée) garde ses données dans son propre stockage. Pour les partager automatiquement, configurez GitHub puis activez la <b>Synchronisation automatique</b> (page Sauvegarde) sur chaque appareil. Si vous avez déjà saisi des données avec une autre adresse (par exemple un fichier ouvert directement), exportez-les d'abord en JSON, puis restaurez-les dans la version installée.</div>`};
 
-  body.push(['Total', '', fmtH(t.h), '', fmtP(t.i)]);
-
-  const oublies = gapDays(db.current, pre + '-01', minDate(pre + '-' + pad(dim(Y, M)), addDays(isoToday(), -1)));
-  pdfDoc('Rapport mensuel', `${MOIS[M]} ${Y}`, ['Date', 'Jour', 'Heures', 'Taux', 'Revenu (DH)'],
-    body,
-    [
-      ['Heures travaillées', t.h ? fmtH(t.h) + ' h' : '-'],
-      ...offSummary(st).map(([a, b]) => [a, String(b)]),
-      ['Jours hors emploi du temps', !hasPlan() ? 'Emploi du temps non défini' : hors.size ? hors.size + ' jour(s) (fond orange)' : 'Aucun'],
-      ...(hasPlan() ? [['Jours prévus non saisis', oublies.length ? oublies.length + ' jour(s) : ' + oublies.slice(0, 6).map(d => frDate(d.date).slice(0, 5)).join(', ') + (oublies.length > 6 ? '...' : '') : 'Aucun']] : []),
-      ['Revenu du mois', money(t.i)],
-      [`Paiement de ${MOIS[M]}`, pi ? `Payé le ${frDate(pi.date)} — ${money(pi.amount)}` : t.i ? 'Non payé' : '-'],
-      ['Reste à encaisser (ce mois)', money(Math.max(0, t.i - paidOf(Y, M)))]
-
-    ],
-    grey,      // jours non comptés (gris)
-    null,      // pas de tableau extra
-    hors       // jours hors emploi du temps (orange)
-  ).save(`rapport-${sl()}-${MOIS[M]}-${Y}.pdf`);
-}
-function pdfYear() {
-  const t = monthTotals(Y), tot = sum(mine().filter(x => yearOf(x) === Y)), ps = paySummary(Y), stY = offStat(offsIn(String(Y)));
-  pdfDoc('Bilan annuel', String(Y), ['Mois', 'Jours', 'Heures', 'Revenu (DH)', 'Paiement', 'Non comptés'],
-    [...t.map((x, i) => { const pi = payInfo(Y, i); return [MOIS[i], x.d || '-', fmtH(x.h), fmtP(x.i), pi ? `Payé le ${frDate(pi.date)}` : x.i ? 'Non payé' : '-', offCell(`${Y}-${pad(i + 1)}`)]; }),
-      ['Total', tot.d || '-', fmtH(tot.h), fmtP(tot.i), `Reste : ${money(ps.due)}`, offCell(String(Y))]], [
-      ['Revenu annuel', money(tot.i)],
-      ['Heures travaillées', tot.h ? fmtH(tot.h) + ' h' : '-'],
-      ['Jours travaillés', String(tot.d || '-')],
-      ...offSummary(stY).map(([a, b]) => [a, String(b)]),
-      ...(hasPlan() ? [['Jours hors emploi du temps', String(mine().filter(x => yearOf(x) === Y && horsPlan(x)).length)], ['Jours prévus non saisis', String(gapDays(db.current, Y + '-01-01', minDate(Y + '-12-31', addDays(isoToday(), -1))).length)]] : []),
-      ['Déjà encaissé', money(ps.enc)],
-      ['Reste à encaisser', money(ps.due)],
-      ['Mois payés', listMois(ps.paid)],
-      ['Mois non payés', listMois(ps.unpaid)]], null,
-    { title: 'Jours non comptés (fériés, vacances, absences)', head: ['Type', 'Période', 'Jours'],
-      body: offPeriods().map(x => [OFFLBL[x.type], x.from === x.to ? frDate(x.from) : `${frDate(x.from)} au ${frDate(x.to)}`, String(x.n)]) }).save(`bilan-annuel-${sl()}-${Y}.pdf`);
-}
-
-/* ---------- Thème clair / sombre ---------- */
-const THK = 'suiviTheme';
-let dark = (localStorage.getItem(THK) || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark';
-function applyTheme() {
-  document.documentElement.dataset.bsTheme = dark ? 'dark' : 'light';
-  $('meta[name=theme-color]').content = dark ? '#0b1020' : '#1E2A52';
-  $('#themeBtn').innerHTML = dark ? '<i class="fa-solid fa-sun"></i>' : '<i class="fa-solid fa-moon"></i>';
-}
-$('#themeBtn').onclick = () => { dark = !dark; localStorage.setItem(THK, dark ? 'dark' : 'light'); applyTheme(); render(); };
-applyTheme();
-
-/* ---------- Démarrage ---------- */
-initMeta(); // état de départ de la synchro (avant toute modification)
-render();
-document.addEventListener('focusout', () => { if (pendingRender) setTimeout(() => { if (pendingRender && !typing()) { pendingRender = false; render(); } }, 300); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { autoSync(); rtConnect(); checkReminder(); } }); // retour dans l'app
-window.addEventListener('online', () => { lastTry = 0; autoSync(); rtConnect(); });                          // retour d'internet
-setInterval(() => { if (!document.hidden) autoSync(); }, 60000);                               // synchro : vérification toutes les minutes
-setInterval(checkReminder, 300000);                                                            // rappel des jours oubliés : vérification toutes les 5 minutes
-if (syncOn()) { lastTry = Date.now(); syncNow(true); }
-rtConnect();
-checkReminder();
-
-/* ---------- PWA : enregistrement du service worker ---------- */
-if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  const had = !!navigator.serviceWorker.controller; // recharge une seule fois quand une nouvelle version prend la main
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !window.__reloaded) { window.__reloaded = true; location.reload(); } });
-  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(e => console.warn('SW non enregistré', e)));
-}
+/* ===== Démarrage (mode hors ligne via service worker, sur http/https) ===== */
+if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(()=>{});
+setInterval(periodic,6e5);setTimeout(periodic,5000);setInterval(autoSync,9e4);setTimeout(autoSync,2500);setTimeout(checkUpdate,8000);setInterval(checkUpdate,18e5);setTimeout(askPrecache,3000);
+if(typeof addEventListener=='function')addEventListener('online',()=>{periodic();autoSync();rtConnect();askPrecache()});
+if(typeof document!='undefined'&&document.addEventListener)document.addEventListener('visibilitychange',()=>{if(document.visibilityState=='visible'){periodic();autoSync();rtConnect();checkUpdate()}});
+if('serviceWorker' in navigator&&navigator.serviceWorker.addEventListener){const had=!!navigator.serviceWorker.controller;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had)showUpd()})}
+syIcon();render();rtConnect();
