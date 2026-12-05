@@ -3,7 +3,10 @@
 const KEY='mmp_v3',K2='mmp_v2',KT='mmp_gh_token',KM='mmp_meta',MN=['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
 /* ===== Supabase : configuration (stockée à part, jamais dans les sauvegardes JSON) ===== */
 const SUK='mmp_sb',SUT='sync_motor';
-let SB=(()=>{try{return JSON.parse(localStorage.getItem(SUK))||{}}catch(e){return{}}})();
+// Configuration Supabase intégrée : l'utilisateur n'a plus à saisir l'URL ni la clé publique.
+const SB_PROJECT_URL='https://xziuvncznegzmlavgprs.supabase.co';
+const SB_PUBLISHABLE_KEY='sb_publishable_EHXpGaTevQPvl_Fz8jQe4A_dl6UHnm0';
+let SB=(()=>{try{return Object.assign({},JSON.parse(localStorage.getItem(SUK))||{},{url:SB_PROJECT_URL,key:SB_PUBLISHABLE_KEY})}catch(e){return{url:SB_PROJECT_URL,key:SB_PUBLISHABLE_KEY}}})();
 const suSave=()=>{try{localStorage.setItem(SUK,JSON.stringify(SB))}catch(e){}};
 const suReady=()=>!!(SB.url&&SB.key&&SB.refresh);
 let rtLastW=-1;   /* dernière version écrite par CET appareil (pour ignorer l'écho de nos propres écritures) */
@@ -755,14 +758,13 @@ async function ghSync(manual,only){
 function autoSync(){if(!autoKinds().length||!navigator.onLine||document.visibilityState=='hidden')return;if(syncing){syAgain=true;return}ghSync(false)}
 function syncSoon(){if(!autoKinds().length)return;clearTimeout(syT);syT=setTimeout(autoSync,1500)}
 function syncToggle(on){D.s.gh.sync=!!on;localStorage.setItem(KEY,JSON.stringify(DB));syIcon();if(on){ghCfg();ghSync(true)}else toast('Synchronisation GitHub désactivée')}
-function suCfg(){const x=i=>$('#'+i);if(!x('su_url'))return;const was=SB.sync;
-  SB.url=x('su_url').value.trim().replace(/\/+$/,'');SB.key=x('su_key').value.replace(/\s+/g,'');SB.email=x('su_email').value.trim();suSave();return was}
+function suCfg(){const x=i=>$('#'+i);SB.url=SB_PROJECT_URL;SB.key=SB_PUBLISHABLE_KEY;if(x('su_email'))SB.email=x('su_email').value.trim();suSave();return SB.sync}
 async function suLogin(){
   try{suCfg();const pw=$('#su_pw').value;
-    if(!SB.url||!SB.key||!SB.email||!pw)return toast('Remplissez l\'URL, la clé, l\'e-mail et le mot de passe',1);
+    if(!SB.email||!pw)return toast('Saisissez votre e-mail et votre mot de passe',1);
     const r=await suFetch(SB.url+'/auth/v1/token?grant_type=password',{method:'POST',headers:{apikey:SB.key,'Content-Type':'application/json'},body:JSON.stringify({email:SB.email,password:pw})});
     if(!r.ok)throw await suErr(r,'connexion refusée');
-    suSess(await r.json());$('#su_pw').value='';toast('Connecté à Supabase');render();syIcon();if(SB.sync){rtStop();rtConnect()}}
+    suSess(await r.json());SB.sync=true;suSave();$('#su_pw').value='';toast('Connecté à Supabase');render();syIcon();ghSync(true);rtStop();rtConnect()}
   catch(e){toast(e.message,1)}}
 function suLogout(){SB.access=SB.refresh='';SB.exp=0;SB.sync=false;suSave();rtStop();syIcon();render();toast('Déconnecté de Supabase')}
 function suToggle(on){suCfg();SB.sync=!!on;suSave();syIcon();if(on){if(!suReady()){SB.sync=false;suSave();render();return toast('Connectez-vous d\'abord à Supabase',1)}ghSync(true);rtConnect()}else{rtStop();toast('Synchronisation Supabase désactivée')}}
@@ -773,12 +775,10 @@ const syncCard=()=>{const g=D.s.gh;return`<div class="card p-3 mb-3"><b><i class
   <button class="btn btn-acc btn-sm" onclick="ghCfg();ghSync(true)"><i class="fa-solid fa-arrows-rotate"></i> Synchroniser maintenant</button></div>`};
 
 const supCard=()=>`<div class="card p-3 mb-3"><b><i class="fa-solid fa-bolt"></i> Synchronisation Supabase</b>
-  <div class="alert alert-info small my-2">Peut fonctionner <b>en même temps que GitHub</b> : les deux stockages sont alors tenus à jour avec les mêmes données (fusion enregistrement par enregistrement, comme pour GitHub). Table <code>sync_motor</code> (voir <code>supabase-motor.sql</code>). Mêmes URL, clé et compte sur chaque appareil. Utilisez la clé <b>publique</b> (anon / publishable), <b>jamais</b> la clé secrète.</div>
-  <div class="row g-2 mb-2"><div class="col-md-6"><input id="su_url" class="form-control form-control-sm" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" placeholder="URL du projet (https://xxxx.supabase.co)" value="${esc(SB.url||'')}" onchange="suCfg()"></div>
-  <div class="col-md-6"><input id="su_key" type="password" class="form-control form-control-sm" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" placeholder="Clé publique (anon / publishable)" value="${esc(SB.key||'')}" onchange="suCfg()"></div>
-  <div class="col-md-5"><input id="su_email" type="email" class="form-control form-control-sm" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="username" placeholder="E-mail du compte" value="${esc(SB.email||'')}" onchange="suCfg()"></div>
-  <div class="col-md-4"><input id="su_pw" type="password" class="form-control form-control-sm" autocomplete="current-password" placeholder="Mot de passe (non enregistré)"></div>
-  <div class="col-md-3 d-flex gap-2"><button class="btn btn-acc btn-sm" onclick="suLogin()">Se connecter</button>${SB.refresh?'<button class="btn btn-outline-danger btn-sm" onclick="suLogout()">Déconnexion</button>':''}</div></div>
+  <div class="alert alert-info small my-2">Compte personnel unique. La connexion est configurée dans l'application : saisissez uniquement votre e-mail et votre mot de passe. La synchronisation utilise votre compte Supabase et la table <code>sync_motor</code>.</div>
+  <div class="row g-2 mb-2"><div class="col-md-6"><input id="su_email" type="email" class="form-control form-control-sm" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="username" placeholder="E-mail du compte" value="${esc(SB.email||'')}" onchange="suCfg()"></div>
+  <div class="col-md-6"><input id="su_pw" type="password" class="form-control form-control-sm" autocomplete="current-password" placeholder="Mot de passe (non enregistré)"></div>
+  <div class="col-12 d-flex gap-2"><button class="btn btn-acc btn-sm" onclick="suLogin()">Se connecter</button>${SB.refresh?'<button class="btn btn-outline-danger btn-sm" onclick="suLogout()">Déconnexion</button>':''}</div></div>
   <div class="small text-muted mb-2">${suReady()?'Connecté : '+esc(SB.email||''):'Non connecté'} <span id="rtst" class="ms-2">${rtLabel()}</span></div>
   <div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" id="su_sync" ${SB.sync?'checked':''} onchange="suToggle(this.checked)"><label class="form-check-label" for="su_sync">Synchronisation automatique via Supabase (à l'ouverture, après chaque modification, puis toutes les 90 s)</label></div>
   <button class="btn btn-acc btn-sm" onclick="suCfg();ghSync(true)"><i class="fa-solid fa-arrows-rotate"></i> Synchroniser maintenant</button></div>`;
