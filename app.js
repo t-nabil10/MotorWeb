@@ -156,17 +156,28 @@ function prRow(){const p=pstat(),c=p.d==null?'':p.d>0.004?'danger':p.d<-0.004?'s
 function priceRef(){const p=pstat();if(!p.l)return;D.s.price=+p.l.ppl.toFixed(2);save();render();toast('Prix paramétré mis à jour : '+fn(D.s.price,' DH/L'))}
 
 /* ===== Navigation du bas (téléphone) + tableaux en cartes ===== */
-const BN=[['sai','Saisie','pen-to-square'],['dash','Bord','gauge-high'],['fuel','Carburant','gas-pump'],['mnt','Entretien','screwdriver-wrench']];
-function bnav(){return BN.map(n=>`<button type="button" class="${n[0]==V?'on':''}" onclick="go('${n[0]}')"><i class="fa-solid fa-${n[2]}"></i><span>${n[1]}</span></button>`).join('')+`<button type="button" class="${BN.some(n=>n[0]==V)?'':'on'}" onclick="document.getElementById('side').classList.toggle('open')" aria-label="Plus de pages"><i class="fa-solid fa-ellipsis"></i><span>Plus</span></button>`}
+const BN=[['sai','Saisie','pen-to-square'],['dash','Accueil','gauge-high'],['fuel','Carburant','gas-pump'],['mnt','Entretien','screwdriver-wrench']];
+function bnav(){
+  return BN.map(n=>`<button type="button" class="${n[0]==V?'on':''}" onclick="go('${n[0]}')"><i class="fa-solid fa-${n[2]}"></i><span>${n[1]}</span></button>`).join('')+
+    `<button type="button" id="more" class="${BN.some(n=>n[0]==V)?'':'on'}" aria-haspopup="dialog" aria-expanded="false" onclick="toggleMore()"><i class="fa-solid fa-ellipsis"></i><span>Plus</span></button>`;
+}
+function moreSheet(){
+  const items=NAV.filter(n=>!BN.some(b=>b[0]===n[0]));
+  return `<div class="sh-bg" onclick="closeMore()"></div><div class="sh-box" role="dialog" aria-label="Autres pages"><div class="sh-grip"></div><div class="sh-grid">${
+    items.map(n=>`<button type="button" class="${n[0]===V?'on':''}" onclick="go('${n[0]}')"><i class="fa-solid fa-${n[2]}"></i><span>${n[1]}</span></button>`).join('')
+  }</div></div>`;
+}
+function toggleMore(){const s=$('#sheet'),open=!s.classList.contains('open');s.classList.toggle('open',open);s.setAttribute('aria-hidden',String(!open));const b=$('#more');if(b)b.setAttribute('aria-expanded',String(open))}
+function closeMore(){const s=$('#sheet');s.classList.remove('open');s.setAttribute('aria-hidden','true');const b=$('#more');if(b)b.setAttribute('aria-expanded','false')}
 function cardLabels(){document.querySelectorAll('table.table-cards').forEach(t=>{const h=[...t.querySelectorAll('thead th')].map(x=>x.textContent.trim());
   t.querySelectorAll('tbody tr,tfoot tr').forEach(r=>[...r.children].forEach((c,i)=>{if(h[i]&&!(i==0&&r.parentNode.tagName=='TFOOT'))c.setAttribute('data-label',h[i])}))})}
 
 /* ===== Navigation ===== */
 const NAV=[['sai','Saisie du jour','pen-to-square'],['dash','Tableau de bord','gauge-high'],['fuel','Carburant','gas-pump'],['oil','Vidange','oil-can'],['mnt','Entretien','screwdriver-wrench'],['stat','Statistiques','chart-column'],['hkm','Historique km','road'],['hexp','Historique dépenses','wallet'],['hrev','Historique recettes','sack-dollar'],['imp','Importer des données','file-import'],['rep','Rapports & exports','file-export'],['bak','Sauvegarde','cloud-arrow-up'],['stu','Élèves','user-graduate'],['veh','Véhicules','car'],['set','Paramètres','gear'],['ins','Installer l\'app','download']];
-function go(v){V=v;$('#side').classList.remove('open');render();scrollTo(0,0)}
+function go(v){V=v;$('#side').classList.remove('open');closeMore();render();scrollTo(0,0)}
 function render(){CYC=null;Object.values(CH).forEach(c=>c.destroy());for(const k in CH)delete CH[k];
   $('#nav').innerHTML=NAV.map(n=>`<a class="${n[0]==V?'on':''}" onclick="go('${n[0]}')"><i class="fa-solid fa-${n[2]}"></i>${n[1]}</a>`).join('')+(typeof DIP!='undefined'&&DIP&&!standalone()?'<a onclick="doInstall()" style="background:rgba(233,162,59,.18);color:#e9a23b"><i class="fa-solid fa-download"></i>Installer l\'application</a>':'');
-  $('#vsel').innerHTML=vopts();syncIcon();$('#bnav').innerHTML=bnav();$('#ttl').textContent=NAV.find(n=>n[0]==V)[1];AF=null;$('#main').innerHTML=VW[V]();cardLabels();AF&&AF()}
+  $('#vsel').innerHTML=vopts();syncIcon();$('#bnav').innerHTML=bnav();$('#sheet').innerHTML=moreSheet();$('#ttl').textContent=NAV.find(n=>n[0]==V)[1];AF=null;$('#main').innerHTML=VW[V]();cardLabels();AF&&AF()}
 
 /* ===== Saisie quotidienne ===== */
 const X={date:today(),odo:null,xl:[{cat:'',desc:'',amt:''}],rl:[{cat:'',desc:'',amt:''}]};
