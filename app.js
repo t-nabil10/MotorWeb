@@ -6,6 +6,7 @@ const SUK='mmp_sb',SUT='sync_motor';
 let SB=(()=>{try{return JSON.parse(localStorage.getItem(SUK))||{}}catch(e){return{}}})();
 const suSave=()=>{try{localStorage.setItem(SUK,JSON.stringify(SB))}catch(e){}};
 const suReady=()=>!!(SB.url&&SB.key&&SB.refresh);
+let rtLastW=-1;   /* dernière version écrite par CET appareil (pour ignorer l'écho de nos propres écritures) */
 const def=()=>({v:2,s:{veh:'Mon véhicule',start:9,end:6,price:15.2,ivl:5000,warn:500,big:500,cur:'DH',rd:14,bud:{},remain:null,tank:null,l100ref:null,l100mode:'auto',ce:['Carburant','Parking','Entretien','Vidange','Assurance','Autres'],cr:['Cours','Parking','Autres'],students:[],stprice:{},gh:{owner:'',repo:'',branch:'main',path:'backups/motor-manager-backup.json',dir:'backups/',freq:'daily',keep:0,snap:false,sync:false}},km:[],exp:[],rev:[],fuel:[],oil:[],rem:[]});
 function merge(d,x){const gh=Object.assign(def().s.gh,x.s&&x.s.gh);Object.assign(d.s,x.s);d.s.gh=gh;['km','exp','rev','fuel','oil','rem'].forEach(k=>d[k]=Array.isArray(x[k])?x[k].map(cleanRec):[]);return d}
 function load1(){try{let x=JSON.parse(localStorage.getItem(K2));if(!x){const o=JSON.parse(localStorage.getItem('mmp_v1'));if(o&&o.s){const sd={};o.km.forEach(r=>{if(!sd[r.date]||r.odo>sd[r.date].odo)sd[r.date]=r});x={s:{veh:o.s.veh,start:o.s.start,end:o.s.end,price:o.s.price,cur:o.s.cur,ce:o.s.ce,cr:o.s.cr},km:Object.values(sd).map(r=>({id:r.id,date:r.date,odo:r.odo})),exp:o.exp,rev:o.rev,fuel:o.fuel.map(f=>({...f,full:true})),oil:[]}}}if(x&&x.s)return merge(def(),x)}catch(e){}return def()}
@@ -430,7 +431,7 @@ VW.rep=()=>{const b=(f,l,i)=>`<button class="btn btn-outline-dark btn-sm me-1 mb
   <hr class="my-3"><b><i class="fa-brands fa-whatsapp"></i> Partager sur WhatsApp</b><p class="small text-muted mt-1">Sur téléphone, le menu de partage s'ouvre avec le PDF joint : choisissez WhatsApp. Sinon le PDF est téléchargé et WhatsApp s'ouvre avec le résumé : joignez simplement le fichier.</p>${b("pdfShare('mois')",'PDF mensuel','share-nodes')}${b("pdfShare('saison')",'PDF saisonnier','share-nodes')}${b("waText('mois')",'Résumé mensuel (texte)','comment')}${b("waText('saison')",'Résumé saisonnier (texte)','comment')}</div></div></div>`};
 
 /* ===== Sauvegarde locale JSON ===== */
-const APP_VER='2026.12.06';
+const APP_VER='2026.12.07';
 /* Un seul véhicule : format v2, lisible par TOUTES les versions de l'app. Plusieurs véhicules : format v3 (versions récentes uniquement). */
 const snapshot=()=>{const vs=DB.list.map(v=>{const d=JSON.parse(JSON.stringify(v));delete d.s.gh;return d}),b={app:'motor-manager-pro',exportedAt:new Date().toISOString(),appVersion:APP_VER};return vs.length==1?{...b,version:2,data:vs[0]}:{...b,version:3,data:{act:DB.act,vehicles:vs}}};
 const hash=o=>{const s=JSON.stringify(o);let h=5381;for(let i=0;i<s.length;i++)h=(h*33^s.charCodeAt(i))>>>0;return h+':'+s.length};
@@ -611,7 +612,7 @@ function applySync(mj){const list=JSON.parse(mj).map(v=>{const d=merge(def(),v);
 /* ===== Supabase : accès réseau (même rôle que api() pour GitHub) ===== */
 async function suFetch(u,o){if(!navigator.onLine)throw new Error('Hors ligne : Supabase injoignable (vos données locales sont intactes)');try{return await fetch(u,o)}catch(e){throw new Error('Réseau indisponible : Supabase injoignable')}}
 async function suErr(r,f){let m='';try{const j=await r.json();m=j.error_description||j.msg||j.message||j.error||''}catch(e){}return Object.assign(new Error('Supabase : '+(m||f+' ('+r.status+')')),{status:r.status})}
-function suSess(j){SB.access=j.access_token;SB.refresh=j.refresh_token;SB.exp=Date.now()+(j.expires_in||3600)*1000;suSave()}
+function suSess(j){SB.access=j.access_token;SB.refresh=j.refresh_token;SB.exp=Date.now()+(j.expires_in||3600)*1000;suSave();rtAuth(j.access_token)}
 async function suToken(){
   if(!SB.refresh)throw new Error('Supabase : non connecté (onglet Sauvegarde › Se connecter)');
   if(SB.access&&SB.exp-6e4>Date.now())return SB.access;
@@ -628,14 +629,58 @@ const suBust=()=>'&user_id=neq.'+(typeof crypto!='undefined'&&crypto.randomUUID?
 async function suGet(){const a=await suRest('GET','?select=data,version&limit=1'+suBust());return a[0]?{o:a[0].data,ver:a[0].version}:null}
 async function suVer(){const a=await suRest('GET','?select=version&limit=1'+suBust());return a[0]?a[0].version:null}   /* quelques octets seulement : économise la bande passante */
 async function suPut(o,cur){   /* concurrence optimiste : n'écrit que si personne n'a écrit entre-temps (équivalent du « sha » GitHub) */
-  if(!cur){try{await suRest('POST','',{data:o});return{ver:1}}catch(e){if(e.status!=409)throw e;
+  if(!cur){try{await suRest('POST','',{data:o});rtLastW=1;return{ver:1}}catch(e){if(e.status!=409)throw e;
     if(await suVer()==null)throw new Error('Supabase : une ligne existe déjà mais ce compte ne peut pas la lire (policy « select » manquante ?). Relancez supabase-motor.sql dans Supabase');
     return{conflict:true}}}   /* vrai conflit : un autre appareil vient de créer la ligne */
   const a=await suRest('PATCH','?version=eq.'+cur.ver,{data:o,version:cur.ver+1,updated_at:new Date().toISOString()},'return=representation');
-  if(a.length)return{ver:cur.ver+1};
+  if(a.length){rtLastW=cur.ver+1;return{ver:cur.ver+1}}
   const sv=await suVer();
   if(sv===cur.ver)throw new Error('Supabase : écriture refusée alors que la version n\'a pas changé (policy « update » manquante ?). Relancez supabase-motor.sql dans Supabase');
   return{conflict:true,sv}}   /* vrai conflit : la version a changé entre-temps */
+
+/* ===== Temps réel Supabase (WebSocket, protocole Phoenix) =====
+   Supabase prévient l'application dès qu'un autre appareil modifie la ligne : on lance alors une synchro Supabase seule
+   (qui ne télécharge que si la version a changé). La vérification périodique reste en filet de sécurité (veille, coupure réseau…).
+   Prérequis : la table doit être dans la publication « supabase_realtime » (voir supabase-motor.sql). */
+let rtWs=null,rtHb=null,rtRetryT=null,rtSyncT=null,rtTokT=null,rtRef=0,rtTries=0,rtState='off',rtMsg='',rtTopic='',rtJoinRef='';
+const rtWanted=()=>!!(SB.sync&&suReady());
+const rtLabel=()=>({on:'Temps réel actif',connecting:'Temps réel : connexion…',off:'Temps réel inactif',error:'Temps réel indisponible'+(rtMsg?' ('+rtMsg+')':'')}[rtState]||'');
+function rtSet(st,msg){rtState=st;rtMsg=msg||'';const e=document.getElementById('rtst');if(e)e.textContent=rtLabel()}
+function rtSend(ws,topic,event,payload,joinRef){if(ws&&ws.readyState===1)ws.send(JSON.stringify({topic,event,payload,ref:String(++rtRef),join_ref:joinRef}))}
+function rtKick(delay){clearTimeout(rtSyncT);rtSyncT=setTimeout(()=>ghSync(false,'sb'),delay)}
+function rtRetry(slow){clearTimeout(rtRetryT);if(!rtWanted())return;const d=slow?6e4:Math.min(3e4,1000*Math.pow(2,Math.min(rtTries++,5)))+Math.random()*500;rtRetryT=setTimeout(rtConnect,d)}
+function rtStop(){clearTimeout(rtRetryT);clearTimeout(rtSyncT);clearInterval(rtHb);clearInterval(rtTokT);
+  if(rtWs){const w=rtWs;rtWs=null;w.onclose=w.onerror=w.onmessage=null;try{w.close()}catch(e){}}
+  rtTries=0;rtSet('off')}
+function rtAuth(token){if(rtWs&&rtWs.readyState===1&&rtTopic)rtSend(rtWs,rtTopic,'access_token',{access_token:token},rtJoinRef)}
+async function rtConnect(){
+  if(rtWs||!rtWanted()||navigator.onLine===false||document.hidden||typeof WebSocket==='undefined')return;
+  rtSet('connecting');
+  let token;try{token=await suToken()}catch(e){return rtRetry()}
+  if(rtWs)return;   /* une autre connexion a démarré pendant l'attente */
+  let ws;try{ws=new WebSocket(SB.url.replace(/^http/i,'ws')+'/realtime/v1/websocket?apikey='+encodeURIComponent(SB.key)+'&vsn=1.0.0')}catch(e){return rtRetry()}
+  rtWs=ws;rtTopic='realtime:'+SUT+'-live';
+  ws.onopen=()=>{
+    rtJoinRef=String(rtRef+1);
+    rtSend(ws,rtTopic,'phx_join',{config:{broadcast:{ack:false,self:false},presence:{key:''},postgres_changes:[{event:'*',schema:'public',table:SUT}],private:false},access_token:token},rtJoinRef);
+    clearInterval(rtHb);rtHb=setInterval(()=>rtSend(ws,'phoenix','heartbeat',{}),25000);
+    clearInterval(rtTokT);rtTokT=setInterval(()=>{suToken().catch(()=>{})},3e5)};   /* renouvelle le jeton avant son expiration (il est ensuite transmis au canal) */
+  ws.onmessage=ev=>{
+    let m;try{m=JSON.parse(ev.data)}catch(e){return}
+    if(m.topic!==rtTopic)return;
+    const pl=m.payload||{};
+    if(m.event==='phx_reply'&&m.ref===rtJoinRef){
+      if(pl.status==='ok'){rtTries=0;rtSet('on');rtKick(0)}   /* rattrapage de ce qui a pu arriver pendant la coupure */
+      else{rtSet('error','abonnement refusé');try{ws.close()}catch(e){}rtRetry(true)}
+    }else if(m.event==='system'&&pl.status==='error'){
+      rtSet('error','activez le temps réel sur la table : relancez supabase-motor.sql');try{ws.close()}catch(e){}rtRetry(true)
+    }else if(m.event==='postgres_changes'){
+      const rec=pl.data&&pl.data.record;
+      if(rec&&(rec.version===rtLastW||(SB.ver!=null&&rec.version<=SB.ver)))return;   /* écho de notre propre écriture */
+      rtKick(300)
+    }else if(m.event==='phx_error'||m.event==='phx_close'){try{ws.close()}catch(e){}}};
+  ws.onclose=()=>{if(rtWs!==ws)return;rtWs=null;clearInterval(rtHb);clearInterval(rtTokT);if(rtState!=='error')rtSet(rtWanted()?'connecting':'off');rtRetry(rtState==='error')};
+  ws.onerror=()=>{try{ws.close()}catch(e){}}}
 
 /* ===== Synchronisation : un même moteur de fusion, un « stockage distant » par service ===== */
 const SYKSB='mmp_syncbase_sb';   /* chaque service a SA base : un stockage en retard ne doit jamais faire croire qu'on a supprimé des données */
@@ -684,9 +729,10 @@ async function syncOne(kind,manual){
 const syReady={gh:()=>{const g=D.s.gh;return !!(tok()&&g.owner&&g.repo)},sb:suReady};
 const syOn={gh:()=>!!D.s.gh.sync,sb:()=>!!SB.sync};
 const autoKinds=()=>['gh','sb'].filter(k=>syOn[k]()&&syReady[k]());
-async function ghSync(manual){
+async function ghSync(manual,only){
   if(syncing){syAgain=true;return}
   let kinds=autoKinds();if(!kinds.length&&manual)kinds=['gh','sb'].filter(k=>syReady[k]());
+  if(only)kinds=kinds.filter(k=>k==only);
   if(!kinds.length){if(manual)toast('Configuration incomplète : renseignez GitHub (propriétaire, dépôt, jeton) ou connectez-vous à Supabase',1);return}
   syncing=true;syStat('pending');
   const errs=[];let changed=false,ok=0,cancel=false;
@@ -707,7 +753,7 @@ async function ghSync(manual){
   catch(e){syStat('fail',e.message);if(manual)toast(e.message,1)}
   finally{syncing=false;if(syAgain){syAgain=false;setTimeout(autoSync,1500)}}}
 function autoSync(){if(!autoKinds().length||!navigator.onLine||document.visibilityState=='hidden')return;if(syncing){syAgain=true;return}ghSync(false)}
-function syncSoon(){if(!autoKinds().length)return;clearTimeout(syT);syT=setTimeout(autoSync,5000)}
+function syncSoon(){if(!autoKinds().length)return;clearTimeout(syT);syT=setTimeout(autoSync,1500)}
 function syncToggle(on){D.s.gh.sync=!!on;localStorage.setItem(KEY,JSON.stringify(DB));syIcon();if(on){ghCfg();ghSync(true)}else toast('Synchronisation GitHub désactivée')}
 function suCfg(){const x=i=>$('#'+i);if(!x('su_url'))return;const was=SB.sync;
   SB.url=x('su_url').value.trim().replace(/\/+$/,'');SB.key=x('su_key').value.replace(/\s+/g,'');SB.email=x('su_email').value.trim();suSave();return was}
@@ -716,10 +762,10 @@ async function suLogin(){
     if(!SB.url||!SB.key||!SB.email||!pw)return toast('Remplissez l\'URL, la clé, l\'e-mail et le mot de passe',1);
     const r=await suFetch(SB.url+'/auth/v1/token?grant_type=password',{method:'POST',headers:{apikey:SB.key,'Content-Type':'application/json'},body:JSON.stringify({email:SB.email,password:pw})});
     if(!r.ok)throw await suErr(r,'connexion refusée');
-    suSess(await r.json());$('#su_pw').value='';toast('Connecté à Supabase');render();syIcon()}
+    suSess(await r.json());$('#su_pw').value='';toast('Connecté à Supabase');render();syIcon();if(SB.sync){rtStop();rtConnect()}}
   catch(e){toast(e.message,1)}}
-function suLogout(){SB.access=SB.refresh='';SB.exp=0;SB.sync=false;suSave();syIcon();render();toast('Déconnecté de Supabase')}
-function suToggle(on){suCfg();SB.sync=!!on;suSave();syIcon();if(on){if(!suReady()){SB.sync=false;suSave();render();return toast('Connectez-vous d\'abord à Supabase',1)}ghSync(true)}else toast('Synchronisation Supabase désactivée')}
+function suLogout(){SB.access=SB.refresh='';SB.exp=0;SB.sync=false;suSave();rtStop();syIcon();render();toast('Déconnecté de Supabase')}
+function suToggle(on){suCfg();SB.sync=!!on;suSave();syIcon();if(on){if(!suReady()){SB.sync=false;suSave();render();return toast('Connectez-vous d\'abord à Supabase',1)}ghSync(true);rtConnect()}else{rtStop();toast('Synchronisation Supabase désactivée')}}
 const syncCard=()=>{const g=D.s.gh;return`<div class="card p-3 mb-3"><b><i class="fa-solid fa-arrows-rotate"></i> Synchronisation entre appareils</b>
   <div class="alert alert-info small my-2">Tous vos téléphones partagent <b>un seul fichier</b> dans le dépôt GitHub configuré ci-dessus (<code>${esc(bdir(g))}sync/motor-manager-sync.json</code>). À chaque synchronisation, l'appareil <b>fusionne</b> ses changements avec ceux des autres (ajouts, modifications, suppressions) : rien n'est remplacé en bloc. Sur un appareil vide, la première synchronisation récupère simplement les données. Configurez <b>le même dépôt, la même branche, le même dossier et un jeton</b> sur chaque appareil. Si deux appareils modifient le <b>même</b> enregistrement en même temps, celui qui synchronise en dernier l'emporte.</div>
   <div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" id="gh_sync" ${g.sync?'checked':''} onchange="syncToggle(this.checked)"><label class="form-check-label" for="gh_sync">Synchronisation automatique (à l'ouverture, après chaque modification, puis toutes les 90 s)</label></div>
@@ -733,7 +779,7 @@ const supCard=()=>`<div class="card p-3 mb-3"><b><i class="fa-solid fa-bolt"></i
   <div class="col-md-5"><input id="su_email" type="email" class="form-control form-control-sm" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="username" placeholder="E-mail du compte" value="${esc(SB.email||'')}" onchange="suCfg()"></div>
   <div class="col-md-4"><input id="su_pw" type="password" class="form-control form-control-sm" autocomplete="current-password" placeholder="Mot de passe (non enregistré)"></div>
   <div class="col-md-3 d-flex gap-2"><button class="btn btn-acc btn-sm" onclick="suLogin()">Se connecter</button>${SB.refresh?'<button class="btn btn-outline-danger btn-sm" onclick="suLogout()">Déconnexion</button>':''}</div></div>
-  <div class="small text-muted mb-2">${suReady()?'Connecté : '+esc(SB.email||''):'Non connecté'}</div>
+  <div class="small text-muted mb-2">${suReady()?'Connecté : '+esc(SB.email||''):'Non connecté'} <span id="rtst" class="ms-2">${rtLabel()}</span></div>
   <div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" id="su_sync" ${SB.sync?'checked':''} onchange="suToggle(this.checked)"><label class="form-check-label" for="su_sync">Synchronisation automatique via Supabase (à l'ouverture, après chaque modification, puis toutes les 90 s)</label></div>
   <button class="btn btn-acc btn-sm" onclick="suCfg();ghSync(true)"><i class="fa-solid fa-arrows-rotate"></i> Synchroniser maintenant</button></div>`;
 
@@ -848,7 +894,7 @@ VW.ins=()=>{const pl=plat(),sec=location.protocol=='https:'||location.hostname==
 /* ===== Démarrage (mode hors ligne via service worker, sur http/https) ===== */
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(()=>{});
 setInterval(periodic,6e5);setTimeout(periodic,5000);setInterval(autoSync,9e4);setTimeout(autoSync,2500);setTimeout(checkUpdate,8000);setInterval(checkUpdate,18e5);setTimeout(askPrecache,3000);
-if(typeof addEventListener=='function')addEventListener('online',()=>{periodic();autoSync();askPrecache()});
-if(typeof document!='undefined'&&document.addEventListener)document.addEventListener('visibilitychange',()=>{if(document.visibilityState=='visible'){periodic();autoSync();checkUpdate()}});
+if(typeof addEventListener=='function')addEventListener('online',()=>{periodic();autoSync();rtConnect();askPrecache()});
+if(typeof document!='undefined'&&document.addEventListener)document.addEventListener('visibilitychange',()=>{if(document.visibilityState=='visible'){periodic();autoSync();rtConnect();checkUpdate()}});
 if('serviceWorker' in navigator&&navigator.serviceWorker.addEventListener){const had=!!navigator.serviceWorker.controller;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had)showUpd()})}
-syIcon();render();
+syIcon();render();rtConnect();
