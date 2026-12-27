@@ -135,17 +135,19 @@ function bnr(){return remBnr()+budBnr()+bnrBak()}
 
 /* ===== Coût total au km + projection de fin de saison ===== */
 const CG={Carburant:['carburant'],Entretien:['entretien','vidange'],Assurance:['assurance']};
-function costStat(){const r=SR(),km=T(r).km,ex=D.exp.filter(x=>inR(x.date,r)),g=n=>ex.filter(x=>CG[n].includes(norm(x.cat))).reduce((s,x)=>s+x.amt,0),c={Carburant:g('Carburant'),Entretien:g('Entretien'),Assurance:g('Assurance')},tot=c.Carburant+c.Entretien+c.Assurance;
+function costStat(){const r=SR(),t=T(r),km=t.km,ex=D.exp.filter(x=>inR(x.date,r)),g=n=>ex.filter(x=>CG[n].includes(norm(x.cat))).reduce((s,x)=>s+x.amt,0),c={Carburant:g('Carburant'),Entretien:g('Entretien'),Assurance:g('Assurance')};
+  c.Autres=Math.max(0,t.e-c.Carburant-c.Entretien-c.Assurance);
+  const tot=t.e;
   const mk=mkeys(),a=new Date(mk[0].k+'-01T12:00:00'),b=new Date(+mk[mk.length-1].k.slice(0,4),+mk[mk.length-1].k.slice(5,7),0,12),n=new Date(today()+'T12:00:00'),total=Math.round((b-a)/864e5)+1,el=Math.min(total,Math.max(0,Math.round((n-a)/864e5)+1));
-  const live=el>0&&el<total&&km>0,f=live?total/el:1,pk=km*f,pc={Carburant:c.Carburant*f,Entretien:c.Entretien*f,Assurance:c.Assurance},pt=pc.Carburant+pc.Entretien+pc.Assurance;
+  const live=el>0&&el<total&&km>0,f=live?total/el:1,pk=km*f,pc={Carburant:c.Carburant*f,Entretien:c.Entretien*f,Assurance:c.Assurance*f,Autres:c.Autres*f},pt=tot*f;
   return{km,c,tot,cpk:km?tot/km:null,live,el,total,pk,pc,pt,pcpk:pk?pt/pk:null}}
 function costCard(){const s=costStat(),pk=v=>s.km?fn(v/s.km,' DH/km'):'-',pp=v=>s.pk?fn(v/s.pk,' DH/km'):'-',
   row=(l,k)=>`<tr><td>${l}</td><td class="num">${fm(s.c[k])}</td><td class="num">${pk(s.c[k])}</td>${s.live?`<td class="num">${fm(s.pc[k])}</td><td class="num">${pp(s.pc[k])}</td>`:''}</tr>`;
   return`<div class="card p-3 mb-3"><b class="mb-2"><i class="fa-solid fa-coins"></i> Coût total au km — ${slabel(sy())}</b>
   <div class="row g-3 mb-2">${kp('Kilométrage',fn(s.km,' km'))}${kp('Coût total',fm(s.tot))}${kp('Coût au km',s.cpk==null?'-':fn(s.cpk,' DH/km'))}${s.live?kp('Km projetés (fin de saison)',fn(s.pk,' km'))+kp('Coût projeté (fin de saison)',fm(s.pt))+kp('Coût au km projeté',s.pcpk==null?'-':fn(s.pcpk,' DH/km')):''}</div>
-  <div class="table-responsive"><table class="table table-sm mb-1"><thead><tr><th>Poste</th><th class="num">Dépensé</th><th class="num">${esc(D.s.cur)}/km</th>${s.live?'<th class="num">Projeté</th><th class="num">'+esc(D.s.cur)+'/km proj.</th>':''}</tr></thead><tbody>${row('Carburant','Carburant')}${row('Entretien et vidange','Entretien')}${row('Assurance','Assurance')}</tbody>
+  <div class="table-responsive"><table class="table table-sm mb-1"><thead><tr><th>Poste</th><th class="num">Dépensé</th><th class="num">${esc(D.s.cur)}/km</th>${s.live?'<th class="num">Projeté</th><th class="num">'+esc(D.s.cur)+'/km proj.</th>':''}</tr></thead><tbody>${row('Carburant','Carburant')}${row('Entretien et vidange','Entretien')}${row('Assurance','Assurance')}${row('Autres dépenses','Autres')}</tbody>
   <tfoot><tr class="fw-bold"><td>Total</td><td class="num">${fm(s.tot)}</td><td class="num">${pk(s.tot)}</td>${s.live?`<td class="num">${fm(s.pt)}</td><td class="num">${pp(s.pt)}</td>`:''}</tr></tfoot></table></div>
-  <div class="small text-muted">Postes : catégories « Carburant », « Entretien » + « Vidange » et « Assurance ». ${s.live?`Projection : le rythme observé sur ${s.el} jours est prolongé jusqu'à la fin de la saison (${s.total} jours) pour les km, le carburant et l'entretien ; l'assurance n'est pas extrapolée (elle se paie par versements).`:'La projection s\'affiche pendant la saison en cours, dès qu\'un kilométrage est enregistré.'}</div></div>`}
+  <div class="small text-muted">Le coût total comprend toutes les catégories de dépenses enregistrées. Le détail distingue Carburant, Entretien + Vidange, Assurance et Autres dépenses. ${s.live?`Projection : le rythme observé sur ${s.el} jours est prolongé jusqu'à la fin de la saison (${s.total} jours) pour les kilomètres et toutes les dépenses.`:'La projection s\'affiche pendant la saison en cours, dès qu\'un kilométrage est enregistré.'}</div></div>`}
 
 /* ===== Prix du litre : suivi dans le temps vs prix des paramètres ===== */
 function pstat(){const a=srt(D.fuel.filter(f=>f.ppl>0)),l=a[0],L=D.fuel.reduce((s,f)=>s+(f.liters||0),0),A=D.fuel.reduce((s,f)=>s+(f.amt||0),0),ps=a.map(f=>f.ppl),ref=D.s.price;
