@@ -75,8 +75,8 @@ function cycles(){if(CYC&&CYC.d===D)return CYC.o;let base=null,acc=0,cost=0;cons
     acc+=f.liters;cost+=f.amt;
     if(f.full&&f.odo!=null){const d=f.odo-base;if(d>0&&acc>0)out.push({date:f.date,odo:f.odo,dist:d,l:acc,l100:acc/d*100,kml:d/acc,cost,cpk:cost/d});base=f.odo;acc=0;cost=0}}
   CYC={d:D,o:out};return out}
-function fstat(){const cs=cycles(),td=cs.reduce((s,c)=>s+c.dist,0),tl=cs.reduce((s,c)=>s+c.l,0),tc=cs.reduce((s,c)=>s+c.cost,0),kml=tl?td/tl:null,ts=tankState(D.s.l100mode=='ref'&&refKml()?refKml():(kml||refKml()));
-  return{cs,remL:ts?ts.l:null,last:cs[cs.length-1],l100:td?tl/td*100:null,kml,cpk:td?tc/td:null,bought:D.fuel.reduce((s,f)=>s+f.liters,0),spend:sum(D.exp.filter(isF),ALL),lf:srt(D.fuel)[0],range:ts?ts.km:null}}
+function fstat(){const cs=cycles(),td=cs.reduce((s,c)=>s+c.dist,0),tl=cs.reduce((s,c)=>s+c.l,0),kml=tl?td/tl:null,ts=tankState(D.s.l100mode=='ref'&&refKml()?refKml():(kml||refKml())),spend=sum(D.exp.filter(isF),ALL),km=T(ALL).km;
+  return{cs,remL:ts?ts.l:null,last:cs[cs.length-1],l100:td?tl/td*100:null,kml,cpk:km?spend/km:null,bought:D.fuel.reduce((s,f)=>s+f.liters,0),spend,lf:srt(D.fuel)[0],range:ts?ts.km:null}}
 /* Carburant restant : recalculé depuis le dernier plein complet (capacité) ou le point de départ saisi, puis diminue avec le compteur */
 const refKml=()=>D.s.l100ref>0?100/D.s.l100ref:null;
 function tankState(kml,ov){if(!kml)return null;const tk=D.s.tank,rm=D.s.remain,lo=lastOdo(),cur=ov!=null&&!isNaN(ov)&&ov>(lo??-1)?ov:lo,
@@ -139,7 +139,7 @@ function costStat(){const r=SR(),t=T(r),km=t.km,ex=D.exp.filter(x=>inR(x.date,r)
   c.Autres=Math.max(0,t.e-c.Carburant-c.Entretien-c.Assurance);
   const tot=t.e;
   const mk=mkeys(),a=new Date(mk[0].k+'-01T12:00:00'),b=new Date(+mk[mk.length-1].k.slice(0,4),+mk[mk.length-1].k.slice(5,7),0,12),n=new Date(today()+'T12:00:00'),total=Math.round((b-a)/864e5)+1,el=Math.min(total,Math.max(0,Math.round((n-a)/864e5)+1));
-  const live=el>0&&el<total&&km>0,f=live?total/el:1,pk=km*f,pc={Carburant:c.Carburant*f,Entretien:c.Entretien*f,Assurance:c.Assurance*f,Autres:c.Autres*f},pt=tot*f;
+  const live=el>0&&el<total&&km>0,f=live?total/el:1,pk=km*f,pc={Carburant:c.Carburant*f,Entretien:c.Entretien*f,Assurance:c.Assurance,Autres:c.Autres},pt=pc.Carburant+pc.Entretien+pc.Assurance+pc.Autres;
   return{km,c,tot,cpk:km?tot/km:null,live,el,total,pk,pc,pt,pcpk:pk?pt/pk:null}}
 function costCard(){const s=costStat(),pk=v=>s.km?fn(v/s.km,' DH/km'):'-',pp=v=>s.pk?fn(v/s.pk,' DH/km'):'-',
   row=(l,k)=>`<tr><td>${l}</td><td class="num">${fm(s.c[k])}</td><td class="num">${pk(s.c[k])}</td>${s.live?`<td class="num">${fm(s.pc[k])}</td><td class="num">${pp(s.pc[k])}</td>`:''}</tr>`;
@@ -147,7 +147,7 @@ function costCard(){const s=costStat(),pk=v=>s.km?fn(v/s.km,' DH/km'):'-',pp=v=>
   <div class="row g-3 mb-2">${kp('Kilométrage',fn(s.km,' km'))}${kp('Coût total',fm(s.tot))}${kp('Coût au km',s.cpk==null?'-':fn(s.cpk,' DH/km'))}${s.live?kp('Km projetés (fin de saison)',fn(s.pk,' km'))+kp('Coût projeté (fin de saison)',fm(s.pt))+kp('Coût au km projeté',s.pcpk==null?'-':fn(s.pcpk,' DH/km')):''}</div>
   <div class="table-responsive"><table class="table table-sm mb-1"><thead><tr><th>Poste</th><th class="num">Dépensé</th><th class="num">${esc(D.s.cur)}/km</th>${s.live?'<th class="num">Projeté</th><th class="num">'+esc(D.s.cur)+'/km proj.</th>':''}</tr></thead><tbody>${row('Carburant','Carburant')}${row('Entretien et vidange','Entretien')}${row('Assurance','Assurance')}${row('Autres dépenses','Autres')}</tbody>
   <tfoot><tr class="fw-bold"><td>Total</td><td class="num">${fm(s.tot)}</td><td class="num">${pk(s.tot)}</td>${s.live?`<td class="num">${fm(s.pt)}</td><td class="num">${pp(s.pt)}</td>`:''}</tr></tfoot></table></div>
-  <div class="small text-muted">Le coût total comprend toutes les catégories de dépenses enregistrées. Le détail distingue Carburant, Entretien + Vidange, Assurance et Autres dépenses. ${s.live?`Projection : le rythme observé sur ${s.el} jours est prolongé jusqu'à la fin de la saison (${s.total} jours) pour les kilomètres et toutes les dépenses.`:'La projection s\'affiche pendant la saison en cours, dès qu\'un kilométrage est enregistré.'}</div></div>`}
+  <div class="small text-muted">Le coût total comprend toutes les catégories de dépenses enregistrées. Le détail distingue Carburant, Entretien + Vidange, Assurance et Autres dépenses. ${s.live?`Projection : le rythme observé est prolongé pour les kilomètres, le carburant et l'entretien ; l'assurance et les autres dépenses ponctuelles restent à leur montant déjà enregistré.`:'La projection s\'affiche pendant la saison en cours, dès qu\'un kilométrage est enregistré.'}</div></div>`}
 
 /* ===== Prix du litre : suivi dans le temps vs prix des paramètres ===== */
 function pstat(){const a=srt(D.fuel.filter(f=>f.ppl>0)),l=a[0],L=D.fuel.reduce((s,f)=>s+(f.liters||0),0),A=D.fuel.reduce((s,f)=>s+(f.amt||0),0),ps=a.map(f=>f.ppl),ref=D.s.price;
@@ -334,7 +334,7 @@ function repCtx(k){const r=k=='oil'?ALL:k=='mois'?monthR():SR();return{r,t:T(r),
 function alertsList(){return(D.rem||[]).map(q=>({q,s:remStat(q)})).filter(x=>x.s.rank<2)}
 function waSummary(k,per,t){const L=['*Motor Manager Pro* — '+D.s.veh,per,'','Recettes : '+fm(t.v),'Dépenses : '+fm(t.e),'Solde net : '+fm(t.net),'Kilomètres : '+fn(t.km,' km'),'Carburant : '+fm(t.fe)];
   if(t.epk!=null)L.push('Dépenses / km : '+fn(t.epk,' DH/km'));
-  if(k=='saison'){const c=costStat();if(c.cpk!=null)L.push('Coût au km (carburant + entretien + assurance) : '+fn(c.cpk,' DH/km'));if(c.live)L.push('Projection fin de saison : '+fm(c.pt)+' pour '+fn(c.pk,' km')+' ('+(c.pcpk==null?'-':fn(c.pcpk,' DH/km'))+')')}
+  if(k=='saison'){const c=costStat();if(c.cpk!=null)L.push('Coût total au km (toutes les dépenses) : '+fn(c.cpk,' DH/km'));if(c.live)L.push('Projection fin de saison : '+fm(c.pt)+' pour '+fn(c.pk,' km')+' ('+(c.pcpk==null?'-':fn(c.pcpk,' DH/km'))+')')}
   const al=alertsList();if((k=='saison'||k=='mois')&&al.length)L.push('','Entretien à prévoir : '+al.map(x=>x.q.name+' ('+x.s.lbl.toLowerCase()+')').join(', '));
   return L.map(x=>String(x).replace(/[\u202f\u00a0]/g,' ')).join('\n')}
 function waText(k){const c=repCtx(k);window.open('https://wa.me/?text='+encodeURIComponent(waSummary(k,c.per,c.t)),'_blank')}
@@ -432,7 +432,7 @@ function pdfBuild(k){const{jsPDF}=window.jspdf,d=new jsPDF();let y=34;const now=
   const txt=(s,b,z)=>{if(y>282){d.addPage();y=18}d.setFont('helvetica',b?'bold':'normal');d.setFontSize(z||10);d.text(cl(s),14,y);y+=z?8:6};
   txt(D.s.veh+'  |  '+per+'  |  Généré le '+fd(today()),0,9);y+=2;
   [['Recettes',fm(t.v)],['Dépenses',fm(t.e)],['Solde net',fm(t.net)],['Kilomètres',fn(t.km,' km')],['Carburant',fm(t.fe)],['Dépenses/km',fn(t.epk,' DH/km')],['Recettes/km',fn(t.vpk,' DH/km')]].forEach(x=>txt(x[0]+' : '+x[1],1));y+=3;
-  if(k=='saison'){const c=costStat();[['Coût carburant',fm(c.c.Carburant)],['Coût entretien et vidange',fm(c.c.Entretien)],['Coût assurance',fm(c.c.Assurance)],['Coût total au km',c.cpk==null?'-':fn(c.cpk,' DH/km')]].forEach(x=>txt(x[0]+' : '+x[1],1));if(c.live)txt('Projection fin de saison : '+fm(c.pt)+' pour '+fn(c.pk,' km'),1);y+=3}
+  if(k=='saison'){const c=costStat();[['Coût carburant',fm(c.c.Carburant)],['Coût entretien et vidange',fm(c.c.Entretien)],['Coût assurance',fm(c.c.Assurance)],['Autres dépenses',fm(c.c.Autres)],['Total de toutes les dépenses',fm(c.tot)],['Coût total au km',c.cpk==null?'-':fn(c.cpk,' DH/km')]].forEach(x=>txt(x[0]+' : '+x[1],1));if(c.live)txt('Projection fin de saison : '+fm(c.pt)+' pour '+fn(c.pk,' km'),1);y+=3}
   const al=alertsList();if((k=='saison'||k=='mois')&&al.length){txt('Entretien à prévoir :',1);al.forEach(x=>txt('- '+x.q.name+' ('+x.s.lbl.toLowerCase()+(x.s.nd?', échéance '+fd(x.s.nd):'')+')',0));y+=3}
   if(k=='saison'||k=='mois'){const ms=monthly(),c=document.createElement('canvas');c.width=900;c.height=360;const cc=new Chart(c,{type:'bar',data:{labels:ms.map(x=>x.name.slice(0,4)),datasets:[{label:'Recettes',data:ms.map(x=>x.v),backgroundColor:'#1f6f8b'},{label:'Dépenses',data:ms.map(x=>x.e),backgroundColor:'#e07a5f'}]},options:{animation:false,responsive:false}});const im=c.toDataURL('image/png');cc.destroy();d.addImage(im,'PNG',14,y,180,72);y+=78}
   const keys={mois:['exp','rev'],saison:['stat'],exp:['exp'],rev:['rev'],km:['km'],fuel:['fuel','cyc'],oil:['oil']}[k];
